@@ -17,12 +17,13 @@ export function readConfig(env = process.env) {
   const host = get('KOPRA_DB_HOST','127.0.0.1');
   const httpHost = get('KOPRA_HTTP_HOST','127.0.0.1');
   const database = get('KOPRA_DB_NAME','kopra_test_20261223');
-  const dbUser = get('KOPRA_DB_USER','postgres');
+  const dbUser = get('KOPRA_DB_USER',database+'_api');
   const password = get('KOPRA_DB_PASSWORD','');
   const loopbacks = ['127.0.0.1','localhost','::1'];
-  if (!loopbacks.includes(host) || !loopbacks.includes(httpHost)) throw new Error('Tahap 2A hanya mengizinkan host lokal.');
+  if (!loopbacks.includes(host) || !loopbacks.includes(httpHost)) throw new Error('Tahap 2B.1 hanya mengizinkan host lokal.');
   if (!/^kopra_test_(?!concurrency_)[a-z0-9_]+$/.test(database)) throw new Error('Database harus sandbox KOPRA (kopra_test_...), bukan ARUshop atau database concurrency.');
-  if (!dbUser.trim() || !password) throw new Error('Username dan password PostgreSQL KOPRA wajib diisi.');
+  if (database.length > 59 || dbUser !== database+'_api') throw new Error('Wajib akun API khusus database KOPRA; postgres atau role lain ditolak.');
+  if (!password) throw new Error('Username dan password PostgreSQL KOPRA wajib diisi.');
   const apiPort = port(get('KOPRA_HTTP_PORT','3090'), 'KOPRA_HTTP_PORT');
   const dbPort = port(get('KOPRA_DB_PORT','5433'), 'KOPRA_DB_PORT');
   if (apiPort === dbPort) throw new Error('Port API tidak boleh sama dengan port PostgreSQL.');

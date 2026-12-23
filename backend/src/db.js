@@ -9,14 +9,14 @@ export function createPool(config) {
     connectionTimeoutMillis: 4000,
     statement_timeout: 5000,
     query_timeout: 6000,
-    application_name: 'kopra_backend_2a',
+    application_name: 'kopra_backend_2b1',
     options: '-c default_transaction_read_only=on',
   });
   pool.on('error', error => console.error('Pool KOPRA:', error.code || 'DB_POOL_ERROR'));
   return pool;
 }
 
-// All 2A database operations are explicitly read-only.
+// All 2B.1 database operations are explicitly read-only.
 // A later authorized stage will introduce a separate write transaction helper.
 export async function readTransaction(pool, callback) {
   const client = await pool.connect();
@@ -42,18 +42,22 @@ const coded = (message,code) => Object.assign(new Error(message),{code});
 export async function checkDatabase(pool,config) {
   return readTransaction(pool, async client => {
     const {rows:[identity]} = await client.query(
-      "SELECT current_database() AS database, current_setting('server_version_num')::int AS version_num, current_setting('server_version') AS version, inet_server_port() AS port, current_setting('transaction_read_only') AS read_only"
+      "SELECT current_database() AS database, current_setting('server_version_num')::int AS version_num, current_setting('server_version') AS version, inet_server_port() AS port, current_setting('transaction_read_only') AS read_only, current_user AS db_role, session_user AS session_role"
     );
     if (identity.database !== config.db.database || identity.port !== config.db.port) throw coded('Database atau port tidak sesuai target KOPRA.','KOPRA_TARGET_MISMATCH');
     if (identity.version_num < 180000 || identity.version_num >= 190000) throw coded('PostgreSQL 18 diperlukan.','KOPRA_VERSION_MISMATCH');
+    if (identity.db_role !== config.db.user || identity.session_role !== config.db.user) throw coded('Identitas akun API KOPRA tidak sesuai.','KOPRA_ROLE_MISMATCH');
     if (identity.read_only !== 'on') throw coded('Koneksi harus read-only.','KOPRA_READ_ONLY_REQUIRED');
     const {rows:migrations} = await client.query('SELECT version FROM kopra.migrations ORDER BY version');
     const versions = migrations.map(row => Number(row.version));
-    if (versions.length !== 3 || versions.some((v,i)=>v!==i+1)) throw coded('Migrasi KOPRA 1-3 belum lengkap atau versinya tidak sesuai tahap 2A.','KOPRA_MIGRATIONS_MISMATCH');
+    if (versions.length !== 4 || versions.some((v,i)=>v!==i+1)) throw coded('Migrasi KOPRA 1-4 belum lengkap atau versinya tidak sesuai tahap 2B.1.','KOPRA_MIGRATIONS_MISMATCH');
+    const {rows:security} = await client.query('SELECT check_name,passed FROM kopra.v_backend_security ORDER BY check_name');
+    const securityChecks=['DATABASE_PRIVILEGES','HEALTH_READ','IDENTITY','NO_FUNCTION_EXECUTE','NO_MEMBERSHIP','NO_OTHER_READ','NO_SEQUENCE_ACCESS','NO_TABLE_WRITE','ROLE_FLAGS','SCHEMA_PRIVILEGES'];
+    if (security.length!==securityChecks.length || security.some((r,i)=>r.check_name!==securityChecks[i] || r.passed!==true)) throw coded('Hak akses akun API KOPRA tidak sesuai tahap 2B.1.','KOPRA_SECURITY_FAILED');
     const {rows:reconciliation} = await client.query('SELECT check_name,difference FROM kopra.v_reconciliation ORDER BY check_name');
     const expected = ['BANK','BERAT_STOK','KARTU_PIUTANG','KAS','NERACA','NILAI_STOK','PIUTANG_KULAKAN','PIUTANG_PEMBELI','UTANG_PEMBELIAN'];
     if (reconciliation.length!==expected.length || reconciliation.some((r,i)=>r.check_name!==expected[i] || !/^0(?:\.0+)?$/.test(String(r.difference)))) throw coded('Rekonsiliasi database KOPRA belum seimbang.','KOPRA_RECONCILIATION_FAILED');
-    return {database:identity.database,postgresql:identity.version,port:identity.port,readOnly:true,migrations:versions,reconciliation:{passed:9,total:9}};
+    return {database:identity.database,postgresql:identity.version,port:identity.port,readOnly:true,dbRole:identity.db_role,security:{passed:10,total:10},migrations:versions,reconciliation:{passed:9,total:9}};
   });
 }
 

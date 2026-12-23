@@ -1,11 +1,14 @@
-# KOPRA Terpadu — Tahap 1: Fondasi PostgreSQL 18
+# KOPRA Terpadu — Tahap 2B.1: Keamanan backend PostgreSQL 18
 
-Repository khusus **tdjabumir-afk/kopra**. Tidak terhubung ke ARUshop2. Rancangan mengikuti Sistem Bisnis Kopra v1.1 (susut pembelian 7% dan standar susut gudang 7%). Ini adalah tahap database dan pengujian, belum backend web PostgreSQL.
+Repository khusus **tdjabumir-afk/kopra**. Tidak terhubung ke ARUshop2. Rancangan mengikuti Sistem Bisnis Kopra v1.1 (susut pembelian 7% dan standar susut gudang 7%). Backend lokal tersedia dalam mode read-only (health); transaksi API dan login aplikasi belum aktif.
 
 ## Isi
 - `database/migrations/001_schema.sql`: tabel master, pembelian, piutang kulakan, kas/bank, kasir, gudang, penjualan, jurnal, audit dan idempotency.
 - `002_transaction_functions.sql`: fungsi transaksi dengan validasi role, saldo dan status; advisory transaction lock dan row locking.
 - `003_reporting_views.sql`: saldo piutang, umur dan kartu piutang, stok, laba rugi, neraca, arus kas, neraca saldo dan rekonsiliasi.
+- `004_backend_security.sql`: role API minimum unik per sandbox dan audit ACL.
+- `database/tests/003_backend_security.sql`: audit hak akses role API tanpa perubahan data.
+- `backend/`: backend Node.js read-only; panduan upgrade di [backend/README.md](backend/README.md).
 - `database/tests/001_smoke.sql`: simulasi menyeluruh menggunakan transaksi yang di-rollback.
 - `database/tests/002_structure.sql`: verifikasi versi migrasi dan rekonsiliasi.
 - `scripts/setup-local.ps1`: instalasi database uji baru secara aman. Tidak menimpa database lama.
@@ -20,6 +23,8 @@ Set-Location .\KOPRA
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-local.ps1
 ```
 Jika username PostgreSQL bukan postgres, jalankan dengan `-PgUser NAMA_PENGGUNA`; jika psql berada di lokasi lain, gunakan `-Psql "C:\path\psql.exe"`. Psql meminta password apabila diperlukan; jangan simpan password di repository.
+
+Untuk database yang sudah ada, jangan jalankan setup-local lagi; gunakan [panduan upgrade keamanan 2B.1](backend/README.md).
 
 Default: database baru **kopra_test_20261223**, host 127.0.0.1, port 5433. Skrip menolak nama yang bukan kopra_test_... dan database yang sudah ada. Replay berikutnya harus memakai nama berbeda, misalnya `-Database kopra_test_replay_02`. Tidak ada perintah DROP/TRUNCATE database. Jangan jalankan migrasi langsung di database ARUshop.
 

@@ -7,7 +7,7 @@ param(
   [string]$Psql = 'C:\Program Files\PostgreSQL\18\bin\psql.exe'
 )
 $ErrorActionPreference = 'Stop'
-if ($Database -cnotmatch '^kopra_test_[a-z0-9_]+$') { throw 'Nama database wajib kopra_test_... agar ARUshop tidak tersentuh.' }
+if ($Database -cnotmatch '^kopra_test_(?!concurrency_)[a-z0-9_]+$' -or $Database.Length -gt 59) { throw 'Nama database wajib kopra_test_... agar ARUshop tidak tersentuh.' }
 if ($PgHost -notin @('127.0.0.1','localhost','::1')) { throw 'Skrip hanya untuk PostgreSQL lokal.' }
 if (-not (Test-Path -LiteralPath $Psql)) { $Psql = (Get-Command psql -ErrorAction Stop).Source }
 $Root = Split-Path -Parent $PSScriptRoot
@@ -31,4 +31,4 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $Root 'database\tests') 
  Write-Host "Uji: $($file.Name)" -ForegroundColor Yellow
  Invoke-Pg -PgArgs @('-d',$Database,'-f',$file.FullName)
 }
-Write-Host 'SUKSES: migrasi dan pengujian database KOPRA selesai (jika semua perintah lulus).' -ForegroundColor Green
+Write-Host 'SUKSES: migrasi dan pengujian database KOPRA selesai. Akun API baru belum memiliki password.' -ForegroundColor Green

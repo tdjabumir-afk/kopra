@@ -66,7 +66,7 @@ try {
  $exists = Invoke-Pg -PgArgs @('-d','postgres','-Atc',"SELECT count(*) FROM pg_database WHERE datname='$Database'")
  if (($exists | Select-Object -Last 1) -ne '0') { throw 'STOP: database sudah ada. Gunakan nama kopra_test_concurrency_ baru. Tidak ada database yang ditimpa.' }
  Invoke-Pg -PgArgs @('-d','postgres','-c',"CREATE DATABASE $Database")
- $migrations = @(Get-ChildItem -LiteralPath (Join-Path $Root 'database\migrations') -Filter '*.sql' | Sort-Object Name)
+ $migrations = @(Get-ChildItem -LiteralPath (Join-Path $Root 'database\migrations') -Filter '*.sql' | Where-Object { $_.Name -match '^00[123]_' } | Sort-Object Name)
  if ($migrations.Count -ne 3) { throw 'Skrip ini dibuat untuk tiga migrasi fondasi.' }
  $migrationArgs = @('-d',$Database)
  foreach ($file in $migrations) { $migrationArgs += @('-f',$file.FullName) }
