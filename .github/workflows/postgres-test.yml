@@ -1,0 +1,41 @@
+name: KOPRA PostgreSQL 18 checks
+on:
+  push:
+    branches: [main]
+    paths: ['database/**', '.github/workflows/postgres-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: kopra_ci
+          POSTGRES_PASSWORD: kopra_ci_only_not_production
+          POSTGRES_DB: kopra_test_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kopra_ci -d kopra_test_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: kopra_ci
+      PGPASSWORD: kopra_ci_only_not_production
+      PGDATABASE: kopra_test_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replay migrations
+        run: |
+          set -euo pipefail
+          for file in database/migrations/*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$file"; done
+      - name: Smoke and structure tests
+        run: |
+          set -euo pipefail
+          for file in database/tests/*.sql; do psql -X -v ON_ERROR_STOP=1 -f "$file"; done
