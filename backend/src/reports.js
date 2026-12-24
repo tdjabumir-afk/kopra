@@ -12,6 +12,7 @@ const reports = new Map(Object.entries({
   'balance-sheet':['v_balance_sheet','assets,liabilities,capital,retained_profit,difference','assets'],
   'cash-flow-monthly':['v_cash_flow_monthly','month,category,incoming,outgoing,net','month,category']
 }));
+export const reportNames = Object.freeze([...reports.keys()]);
 export const hasReport = name => reports.has(name);
 export function parsePage(params) {
   for(const key of params.keys()) if(!['limit','offset'].includes(key)||params.getAll(key).length!==1) return null;

@@ -118,3 +118,16 @@ test('Laporan 503 saat kueri gagal, rollback tanpa membocorkan detail',async t=>
   assert.equal(r.status,503);const body=await r.json();assert.equal(body.error.code,'REPORT_UNAVAILABLE');
   assert.ok(!JSON.stringify(body).includes('secret'));assert.equal(f.calls.at(-1),'ROLLBACK');
 });
+
+test('Self-test HTTP startup: token benar, 11 laporan, proteksi, tanpa data rahasia di log',async t=>{
+  const {verifyReports}=await import('../src/verify-reports.js');
+  const f=fakePool(),server=buildServer(f.pool,config),logs=[];
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  t.after(()=>new Promise(r=>server.close(r)));
+  const base='http://127.0.0.1:'+server.address().port+'/api/v1';
+  await verifyReports(base,config.reportToken,msg=>logs.push(msg));
+  assert.equal(logs.at(-1),'PASS: HTTP 11/11 laporan (tanpa menampilkan data bisnis).');
+  assert.ok(!logs.join('').includes(config.reportToken));
+  assert.ok(!logs.join('').includes('9007199254740993'));
+  await assert.rejects(verifyReports(base,'invalid-key',()=>{}),{code:'KOPRA_REPORT_VERIFY_FAILED'});
+});

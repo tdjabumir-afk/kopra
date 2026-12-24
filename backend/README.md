@@ -16,22 +16,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-backend.ps1
 Upgrade memakai password postgres port 5433; target tetap
 kopra_test_20261223. Migrasi 005 bersifat transaksional dan dapat diaudit ulang.
 Jangan ulang setup-security untuk upgrade: skrip tersebut khusus pemberian
-password API pada instalasi baru. Start meminta password API yang sudah ada
-(bukan postgres), kemudian kunci laporan lokal unik, minimal 24 karakter ASCII
-tanpa spasi (berbeda dari password API; simpan secara pribadi). Keduanya hanya
-dibaca melalui prompt tersembunyi, tidak ditulis ke file atau GitHub.
-
-Buka http://127.0.0.1:3090/api/v1/health: target stage 2B.2, ready,
+password API pada instalasi baru. Start meminta hanya password API yang sudah ada (bukan postgres).
+Kunci laporan acak 64 karakter dibuat otomatis dalam memori Node, tanpa
+clipboard atau file. Server menguji 11 endpoint HTTP nyata dengan kunci itu
+serta penolakan 401, 400, 405. Jika gagal server berhenti. Target:
+`PASS: HTTP 11/11 laporan`, lalu alamat health.
+Buka http://127.0.0.1:3090/api/v1/health untuk melihat stage 2B.2, ready,
 migrations [1,2,3,4,5], readOnly true, security 11/11 dan reconciliation 9/9.
-Terminal PowerShell kedua:
 
-```powershell
-Set-Location D:\PROJECT\KOPRA
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-reports.ps1
-```
-
-Masukkan kunci laporan yang sama. Skrip hanya mencetak PASS nama laporan,
-bukan data bisnis. Jika gagal, berhenti dan kirim kode error tanpa password/token.
+Mode manual untuk developer: jalankan `npm start` dengan password API dan
+KOPRA_REPORT_TOKEN valid yang disediakan lewat environment lokal sementara.
+Skrip verify-reports.ps1 hanya diperlukan untuk mode manual dengan kunci
+yang diketahui. Jangan simpan kunci di GitHub. Mode otomatis tidak membuka
+akses laporan ke browser/frontend dan kunci tidak diketahui operator;
+integrasi login merupakan tahap berikutnya.
 
 ## Kontrak API
 
