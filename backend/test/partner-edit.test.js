@@ -6,7 +6,7 @@ const cfg=editConfig({writePassword:'a'.repeat(24),authPassword:'b'.repeat(24)})
 const key=randomUUID(),id='9007199254740993',input={expectedVersion:'1',name:'Test Alpha',creditLimit:'9007199254740994',phone:null};
 function pool({bad=false,fail,replay=false,missing=false}={}){
  const calls=[];const data={id,code:'PGL-00001',name:'Test Alpha',kind:'PENGUMPUL',villageId:'2',active:true,creditLimit:'9007199254740994',createdAt:'2026-12-25T00:00:00Z',version:'2',hasPhone:false,hasBankAccount:true,phone:'hidden'};
- const c={async query(s,args){calls.push([s,args]);if(s.startsWith('SELECT current_database'))return {rows:[{db:editDatabase,role:cfg.db.user,session_role:cfg.db.user,port:5434,host:'127.0.0.1/32',version:180000,ro:calls.at(-2)[0].includes('READ WRITE')?'off':'on',migrations:[1,2,3,4,5,6,7,8,9,bad?11:10],passed:true}]};if(s.startsWith('SELECT kopra.master_edit_partner')){if(fail)throw Object.assign(Error('hidden SQL state'),{code:fail});return {rows:[{result:{replayed:replay,changed:true,data}}]}}if(s.startsWith('SELECT kopra.master_edit_snapshot'))return {rows:[{data:missing?null:data}]};return {rows:[]}},release(discard){calls.push(['release',discard])}};
+ const c={async query(s,args){calls.push([s,args]);if(s.startsWith('SELECT current_database'))return {rows:[{db:editDatabase,role:cfg.db.user,session_role:cfg.db.user,port:5434,host:'127.0.0.1/32',version:180000,ro:calls.at(-2)[0].includes('READ WRITE')?'off':'on',migrations:[1,2,3,4,5,6,7,8,9,bad?11:10],passed:true}]};if(s.startsWith('SELECT kopra.master_edit_partner')){if(fail)throw Object.assign(Error('hidden SQL state'),{code:fail});return {rows:[{result:{replayed:replay,changed:true,data}}]}}if(s.startsWith('SELECT kopra.master_edit_snapshot')){assert.deepEqual(args,['3',id]);return {rows:[{data:missing?null:data}]}};return {rows:[]}},release(discard){calls.push(['release',discard])}};
  return {calls,async connect(){return c}};
 }
 test('candidate config hard-coded and distinct strong credentials',()=>{assert.equal(cfg.db.port,5434);assert.equal(cfg.db.database,editDatabase);assert.throws(()=>editConfig({writePassword:'abc',authPassword:'xyz'}));assert.throws(()=>editConfig({writePassword:'a'.repeat(24),authPassword:'a'.repeat(24)}))});
@@ -43,5 +43,16 @@ test('diagnostic callback exposes only fixed route, status, SQLSTATE',async()=>{
   const r=await fetch('http://127.0.0.1:'+s.address().port+'/api/v1/partners/'+id,{method:'PATCH',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(input)});
   assert.equal(r.status,409);assert.deepEqual(seen,[{endpoint:'PROFILE_PATCH',status:409,code:'40001'}]);
   assert.ok(!JSON.stringify(seen).includes(id));
+ }finally{await new Promise(resolve=>s.close(resolve))}
+});
+
+test('HTTP GET binds authenticated actor and exact route partner bigint to snapshot SQL',async()=>{
+ const p=pool(),auth={async session(){return {id:'3',role:'OWNER'}}};
+ const s=buildEditServer(p,cfg,auth);await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+ try{
+  const r=await fetch('http://127.0.0.1:'+s.address().port+'/api/v1/partners/'+id,{headers:{Authorization:'Bearer synthetic'}});
+  assert.deepEqual(p.calls.find(([sql])=>sql.startsWith('SELECT kopra.master_edit_snapshot'))?.[1],['3',id]);
+  assert.equal(r.status,200);
+  assert.equal((await r.json()).data.id,id);
  }finally{await new Promise(resolve=>s.close(resolve))}
 });
