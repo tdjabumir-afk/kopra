@@ -14,7 +14,7 @@ const masterSecret=password(),authSecret=password(),readSecret=password(),create
 const tag='ME-AUDIT-'+nonce,roles=['OWNER','ADMIN','KASIR','TIMBANG','GUDANG','AKUNTAN'];
 const masterRole=masterDatabase+'_master_edit',createRole=masterDatabase+'_master_create',readRole=masterDatabase+'_master_read',authRole=masterDatabase+'_auth';
 const users={};
-let client,apiPool,authPool,readPool,createPoolActual,server,base,committed=false,passed=false,phase='input';
+let client,apiPool,authPool,readPool,createPoolActual,server,base,committed=false,passed=false,phase='input',lastDiagnostic=null;
 const expect=(ok,label)=>{if(!ok)throw Object.assign(Error(label),{auditLabel:label});};
 const log=(n,s)=>console.log('PASS '+n+'/10: '+s);
 const cfg={host:'127.0.0.1',port:5434,database:masterDatabase,user:'postgres',password:adminSecret,ssl:false,connectionTimeoutMillis:5000,statement_timeout:15000,query_timeout:20000,options:'-c default_transaction_read_only=on'};
@@ -58,8 +58,12 @@ async function setup(){
 }
 async function request(path,status,{method='GET',token,body,key}={}){
  const headers={};if(token)headers.Authorization='Bearer '+token;if(body!==undefined)headers['Content-Type']='application/json';if(key!==undefined)headers['Idempotency-Key']=key;
+ lastDiagnostic=null;
  const r=await fetch(base+path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
- const data=await r.json();expect((Array.isArray(status)?status.includes(r.status):r.status===status),'HTTP_EXPECTED_'+status+'_GOT_'+r.status);
+ const data=await r.json();
+ const route=path==='/health'?'HEALTH':path==='/auth/login'?'LOGIN':path==='/auth/logout'?'LOGOUT':method==='GET'?'PROFILE_GET':method==='PATCH'?'PROFILE_PATCH':'PROFILE_OTHER';
+ const diagnostic=lastDiagnostic&&lastDiagnostic.status===r.status&&lastDiagnostic.endpoint===route?'_'+lastDiagnostic.code:'';
+ expect((Array.isArray(status)?status.includes(r.status):r.status===status),route+'_HTTP_EXPECTED_'+status+'_GOT_'+r.status+diagnostic);
  expect((r.status<400)===data.ok,'HTTP_OK_FLAG');
  expect(!JSON.stringify(data).includes('SENSITIVE-ME-')&&!Object.hasOwn(data,'password_hash'),'SENSITIVE_RESPONSE');
  return {...data,httpStatus:r.status};
@@ -107,16 +111,20 @@ try{
  const p1=await createFixture('PETANI','Alpha'),p2=await createFixture('PENGUMPUL','Beta','9007199254740993'),p3=await createFixture('PETANI','Gamma','0',otherVillage);
  expect(new Set([p1.id,p2.id,p3.id]).size===3,'CREATE_REGRESSION');
  log(1,'isolated migration 1-10; four actual restricted role logins; previous create gateway and finance pass');
- phase='HTTP access';
- server=buildEditServer(apiPool,config,createAuth(username=>lookupUser(authPool,username)));
+ phase='direct SQL snapshot probe';
+ const directProfile=await readTransaction(apiPool,c=>c.query('SELECT kopra.master_edit_snapshot($1::bigint,$2::bigint) AS data',[users.OWNER.id,p1.id]));
+ expect(directProfile.rows[0]?.data?.id===p1.id&&directProfile.rows[0]?.data?.version==='1','SQL_SNAPSHOT_RESULT');
+ console.log('PASS: direct candidate snapshot probe (no data printed).');
+ phase='HTTP health';
+ server=buildEditServer(apiPool,config,createAuth(username=>lookupUser(authPool,username)),{onDiagnostic:d=>{lastDiagnostic=d;}});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  base='http://127.0.0.1:'+server.address().port+'/api/v1';
- await request('/health',200);await profile(undefined,p1.id,401);await patch(undefined,p1.id,'1',{name:tag+' Denied'},randomUUID(),401);
- for(const role of roles){const u=users[role];const r=await request('/auth/login',200,{method:'POST',body:{username:u.username,password:u.password}});expect(r.user.role===role,'LOGIN_ROLE');u.token=r.token;}
+ await request('/health',200);phase='HTTP anonymous checks';await profile(undefined,p1.id,401);await patch(undefined,p1.id,'1',{name:tag+' Denied'},randomUUID(),401);
+ for(const role of roles){phase='HTTP login '+role;const u=users[role];const r=await request('/auth/login',200,{method:'POST',body:{username:u.username,password:u.password}});expect(r.user.role===role,'LOGIN_ROLE');u.token=r.token;}
  const owner=users.OWNER.token,admin=users.ADMIN.token;
- for(const role of roles.filter(x=>!['OWNER','ADMIN'].includes(x))){await profile(users[role].token,p1.id,403);await patch(users[role].token,p1.id,'1',{name:tag+' Denied'},randomUUID(),403);}
- const orig=(await profile(owner,p1.id)).data;expect(orig.version==='1'&&orig.hasPhone&&orig.hasBankAccount&&!('phone'in orig)&&!('bankAccount'in orig),'SNAPSHOT');
- await profile(admin,p2.id);
+ for(const role of roles.filter(x=>!['OWNER','ADMIN'].includes(x))){phase='HTTP role rejection '+role;await profile(users[role].token,p1.id,403);await patch(users[role].token,p1.id,'1',{name:tag+' Denied'},randomUUID(),403);}
+ phase='HTTP owner snapshot';const orig=(await profile(owner,p1.id)).data;expect(orig.version==='1'&&orig.hasPhone&&orig.hasBankAccount&&!('phone'in orig)&&!('bankAccount'in orig),'SNAPSHOT');
+ phase='HTTP admin snapshot';await profile(admin,p2.id);
  log(2,'OWNER/ADMIN snapshot, anonymous and four roles denied; contacts masked as flags');
  phase='partial edit';
  const k=randomUUID(),changes={name:tag+'   Alpha Edit',villageId:otherVillage};
@@ -188,7 +196,7 @@ try{
 }finally{
  if(server?.listening)await new Promise(resolve=>server.close(()=>resolve()));
  for(const p of [apiPool,authPool,readPool,createPoolActual])if(p)await p.end().catch(()=>{passed=false;process.exitCode=1});
- if(committed)try{await cleanup();if(passed)log(10,'synthetic partners/users inactive, all temporary passwords removed; audit retained');}catch{passed=false;process.exitCode=1;console.error('STOP: cleanup incomplete; candidate only; do not rerun until reviewed.');}
+ if(committed)try{await cleanup();if(passed)log(10,'synthetic partners/users inactive, all temporary passwords removed; audit retained');else console.log('PASS: failure cleanup verified; candidate may be resumed.');}catch{passed=false;process.exitCode=1;console.error('STOP: cleanup incomplete; candidate only; do not rerun until reviewed.');}
  if(client)await client.end().catch(()=>{passed=false;process.exitCode=1});
  if(passed)console.log('PASS: KOPRA 3A.3.4 MASTER EDIT API 10/10; legacy backend unchanged; no active test accounts');
 }
