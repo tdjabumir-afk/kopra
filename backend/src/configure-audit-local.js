@@ -60,6 +60,6 @@ try{
   }
   console.log('PASS: owner test credential and all three database roles configured.');
 }catch(e){
-  console.error('STOP: '+phase+' ['+(e.auditLabel??(/^[0-9A-Z]{5}$/.test(e.code??'')?e.code:'AUDIT_CONFIG_FAILED'))+']; '+(committed?'Changes committed; use staged encrypted credentials for recovery.':'No successful commit reported.') );
+  console.error('STOP: '+phase+' ['+(e.auditLabel??(/^[0-9A-Z]{5}$/.test(e.code??'')||['ECONNREFUSED','ETIMEDOUT','ECONNRESET','EHOSTUNREACH','ENETUNREACH','ENOTFOUND'].includes(e.code)?e.code:'AUDIT_CONFIG_FAILED'))+']; '+(committed?'Changes committed; use staged encrypted credentials for recovery.':'No successful commit reported.') );
   process.exitCode=1;
 }finally{if(admin)await admin.end().catch(()=>{});}
