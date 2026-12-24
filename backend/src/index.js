@@ -7,7 +7,7 @@ try {
   const config=readConfig();
   pool=createPool(config);
   const state=await checkDatabase(pool,config);
-  console.log('PASS: koneksi database, migrasi 1-4, 10 hak akses, dan 9 rekonsiliasi KOPRA.');
+  console.log('PASS: koneksi database, migrasi 1-5, 11 hak akses, dan 9 rekonsiliasi KOPRA.');
   console.log(JSON.stringify(state,null,2));
   server=buildServer(pool,config);
   server.once('error',async error=>{

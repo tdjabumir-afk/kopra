@@ -1,58 +1,76 @@
-# Backend KOPRA — Tahap 2B.1
+# Backend KOPRA — Tahap 2B.2 (read-only)
 
-Node.js 24 + PostgreSQL 18, HTTP lokal port 3090, PostgreSQL port 5433. Backend masih hanya menyediakan health endpoint; login aplikasi dan transaksi tulis belum diaktifkan.
+Node.js 24, PostgreSQL 18; host loopback 127.0.0.1; API port 3090.
+Upgrade dari 2B.1 tidak mengubah password API atau data bisnis.
 
-## Upgrade sandbox Windows yang sudah lulus tahap 2A
+## Upgrade sandbox Windows yang sudah lulus 2B.1
 
-Hentikan **hanya** backend KOPRA dengan Ctrl+C. Di CMD:
+Hentikan hanya server KOPRA dengan Ctrl+C. Di PowerShell dalam project KOPRA
+setelah checkout commit 2B.2:
 
-```cmd
-cd /d D:\PROJECT\KOPRA
-git pull --ff-only origin main
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-security.ps1
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\upgrade-reports.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-backend.ps1
 ```
 
-Setup keamanan difiksasi ke database `kopra_test_20261223`, 127.0.0.1:5433.
-Masukkan password postgres lama, lalu buat password baru yang kuat dan unik untuk
-`kopra_test_20261223_api` (dua kali). psql menggunakan perintah khusus
-`\password` dengan SCRAM-SHA-256. Password tidak ditulis di source code, argumen
-command line atau .env. Setup boleh diulang jika prompt password terputus:
-migrasi 004 tidak diulang setelah tercatat, audit dijalankan lagi sebelum mengganti
-password API. Jika ada error, berhenti dan simpan output tanpa password.
+Upgrade memakai password postgres port 5433; target tetap
+kopra_test_20261223. Migrasi 005 bersifat transaksional dan dapat diaudit ulang.
+Jangan ulang setup-security untuk upgrade: skrip tersebut khusus pemberian
+password API pada instalasi baru. Start meminta password API yang sudah ada
+(bukan postgres), kemudian kunci laporan lokal unik, minimal 24 karakter ASCII
+tanpa spasi (berbeda dari password API; simpan secara pribadi). Keduanya hanya
+dibaca melalui prompt tersembunyi, tidak ditulis ke file atau GitHub.
 
-Start menjalankan npm ci dan npm test, lalu meminta **password API baru**, bukan
-password postgres. Untuk kompatibilitas dengan .env lokal tahap 2A, skrip start
-mengatur KOPRA_DB_USER khusus akun API default hanya selama prosesnya berlangsung.
-File .env tidak ditimpa. Untuk menjalankan backend manual atau sandbox replay lain,
-set KOPRA_DB_USER ke nama database ditambah _api (contoh:
-kopra_test_replay_02_api), sesuaikan .env lokal, tetapkan password role tersebut
-dengan psql \password dari koneksi admin yang sesuai, dan jalankan npm start
-dengan KOPRA_DB_PASSWORD dalam environment lokal sementara.
+Buka http://127.0.0.1:3090/api/v1/health: target stage 2B.2, ready,
+migrations [1,2,3,4,5], readOnly true, security 11/11 dan reconciliation 9/9.
+Terminal PowerShell kedua:
 
-Buka http://127.0.0.1:3090/api/v1/health setelah terminal menampilkan alamat.
-Target: stage 2B.1, status ready, readOnly true, dbRole kopra_test_20261223_api,
-migrations [1,2,3,4], security 10/10, reconciliation 9/9.
-Server gagal startup atau health 503 jika verifikasi tidak lulus.
+```powershell
+Set-Location D:\PROJECT\KOPRA
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-reports.ps1
+```
 
-## Batas keamanan
+Masukkan kunci laporan yang sama. Skrip hanya mencetak PASS nama laporan,
+bukan data bisnis. Jika gagal, berhenti dan kirim kode error tanpa password/token.
 
-Akun database unik per sandbox: tanpa superuser, create DB/role, replication,
-bypass RLS atau membership. Hanya SELECT tiga objek health dan USAGE schema
-kopra; tidak boleh membaca tabel bisnis/pengguna, melakukan DML, membuat objek,
-akses sequence atau execute fungsi bisnis. TEMP PUBLIC dicabut hanya dari
-database KOPRA target. Akun postgres lama tidak diubah. Default transaksi
-read-only; ACL tetap menolak penulisan bila read-only dimatikan.
-PostgreSQL role berlaku per cluster; database lain dapat memiliki CONNECT atau
-izin PUBLIC bawaan. Tahap ini tidak mengubah database lain, pg_hba.conf, service
-PostgreSQL, maupun firewall. Isolasi backend dijaga oleh konfigurasi target dan
-hak objek KOPRA, bukan klaim isolasi akses seluruh cluster. Sebelum produksi,
-gunakan cluster terpisah atau kebijakan koneksi khusus yang diaudit.
+## Kontrak API
 
-## Uji
+GET /api/v1/reports/{name} dengan Authorization: Bearer <kunci lokal>.
+Parameter opsional limit (1-100, default 50), offset (0-100000, default 0).
+Respons {ok, report, data, page:{limit,offset,hasMore}, requestId}.
+Nama yang tersedia:
 
-`cd backend`, `npm ci`, `npm test`: pengujian Node dengan pool simulasi.
-`database/tests/003_backend_security.sql` memeriksa role efektif di transaksi
-READ WRITE, mencoba empat akses terlarang dan memastikan 9 rekonsiliasi nol.
-Seluruh perubahan uji di-rollback. Startup backend menguji koneksi sungguhan
-menggunakan akun API baru. CI replay tidak memberi password pada role API.
+- purchase-payables — utang pembelian/nota yang sudah divalidasi
+- kulakan-balances — saldo piutang pengumpul
+- kulakan-aging — umur piutang kulakan
+- kulakan-card — kartu piutang
+- stock — saldo stok per gudang/grade
+- stock-shrink — laporan susut gudang
+- sale-receivables — piutang pembeli, penjualan yang diserahkan
+- trial-balance — neraca saldo
+- profit-monthly — laba rugi bulanan
+- balance-sheet — neraca
+- cash-flow-monthly — arus kas bulanan
+
+Nilai bigint/numeric dipertahankan sebagai string desimal, satuan gram/rupiah
+sesuai view. Tidak ada konversi ke floating point. Waktu laporan mengikuti
+view asli (Asia/Jayapura). Pagination offset bukan snapshot antar request;
+tidak ada hasil sintetis. Health lama tetap dapat diakses tanpa token lokal.
+401 token laporan tidak valid, 400 parameter tidak valid, 404 nama tidak
+diizinkan, 405 metode selain GET, 503 database/audit gagal. Tidak ada SQL
+dinamis dari pengguna: nama/kolom/order berasal dari allowlist di source,
+limit/offset menggunakan parameter.
+
+## Batas tahap
+
+Kunci lokal bukan autentikasi pengguna/role aplikasi; hanya sandbox loopback
+untuk uji operator. Jangan ekspos ke LAN/internet atau simpan di frontend.
+Tidak ada CORS, API write, password hash, nomor telepon/rekening, akses tabel
+bisnis langsung, fungsi transaksi, atau pembuatan objek. Hak akses report
+dibatasi 11 view ditambah tiga objek health; 11 pemeriksaan izin efektif
+termasuk penolakan akses lain. Tidak mengubah ACL database lain atau pg_hba.
+Role PostgreSQL adalah per cluster; isolasi produksi perlu cluster/kebijakan
+koneksi terpisah dan autentikasi/otorisasi pengguna.
+Node tests memakai pool simulasi; verifikasi PostgreSQL 18 langsung
+(003_backend_security.sql dan 004_reports.sql) serta 11 HTTP endpoint lokal
+wajib sebelum menganggap tahap lulus. Jangan deploy produksi.

@@ -11,10 +11,16 @@ $Role = $Database + '_api'
 $Common = @('-X','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','5433','-U','postgres','-d',$Database)
 $Migration = Join-Path $Root 'database\migrations\004_backend_security.sql'
 $Test = Join-Path $Root 'database\tests\003_backend_security.sql'
-Write-Host "KOPRA 2B.1: $Database / $Role / port 5433" -ForegroundColor Cyan
+Write-Host "KOPRA 2B.2: $Database / $Role / port 5433" -ForegroundColor Cyan
 Write-Host 'Masukkan password postgres lama, kemudian password BARU khusus akun API (dua kali).'
 Write-Host 'Gunakan password baru yang kuat, berbeda dari postgres. Password tidak dikirim ke GitHub.'
 # psql \password encrypts locally and prompts without echo. No plaintext argv/files.
-& $Psql @Common -f $Migration -f $Test -c 'SET password_encryption = ''scram-sha-256''' -c "\password $Role"
+$versions = & $Psql @Common -Atc "SELECT string_agg(version::text, ',' ORDER BY version) FROM kopra.migrations"
+if ($LASTEXITCODE -ne 0 -or $versions -notin @('1,2,3','1,2,3,4','1,2,3,4,5')) { throw 'Versi migrasi tidak sesuai.' }
+if ($versions -ne '1,2,3,4,5') {
+ & $Psql @Common -f $Migration
+ if ($LASTEXITCODE -ne 0) { throw 'Migrasi 004 gagal.' }
+}
+& $Psql @Common -f (Join-Path $Root "database\migrations\005_read_only_reports.sql") -f $Test -c 'SET password_encryption = ''scram-sha-256''' -c "\password $Role"
 if ($LASTEXITCODE -ne 0) { throw 'Setup keamanan belum selesai. Periksa error; akun API belum tentu siap.' }
 Write-Host 'PASS: setup dan audit keamanan KOPRA. Jalankan start-backend.ps1 dengan password API BARU.' -ForegroundColor Green

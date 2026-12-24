@@ -6,11 +6,11 @@ SELECT format('SET LOCAL ROLE %I',current_database()||'_api') \gexec
 SELECT current_user AS backend_role;
 SELECT * FROM kopra.v_backend_security ORDER BY check_name;
 DO $$ BEGIN
- IF (SELECT count(*) FROM kopra.v_backend_security)<>10
+ IF (SELECT count(*) FROM kopra.v_backend_security)<>11
  OR EXISTS(SELECT 1 FROM kopra.v_backend_security WHERE passed IS DISTINCT FROM true) THEN
    RAISE EXCEPTION 'Hak akses backend KOPRA tidak sesuai';
  END IF;
- IF (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) IS DISTINCT FROM ARRAY[1,2,3,4] THEN
+ IF (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) IS DISTINCT FROM ARRAY[1,2,3,4,5] THEN
    RAISE EXCEPTION 'Migrasi tidak sesuai';
  END IF;
  IF (SELECT count(*) FROM kopra.v_reconciliation)<>9
@@ -33,6 +33,10 @@ DO $$ BEGIN
    PERFORM kopra.set_price(0,'A',12000);
    RAISE EXCEPTION 'FAIL: fungsi transaksi diizinkan';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- RAISE NOTICE 'PASS: 10 hak akses, 4 percobaan akses terlarang, 9 rekonsiliasi';
+ BEGIN
+   PERFORM phone,bank_account FROM kopra.partners;
+   RAISE EXCEPTION 'FAIL: akses langsung data mitra diizinkan';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ RAISE NOTICE 'PASS: 11 hak akses, 5 percobaan akses terlarang, 9 rekonsiliasi';
 END $$;
 ROLLBACK;

@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "KOPRA Terpadu - Tahap 2A, backend PostgreSQL read-only foundation",
+  "description": "KOPRA Terpadu - Tahap 2B.2, API laporan PostgreSQL read-only",
   "engines": { "node": ">=24 <25" },
   "scripts": {
     "start": "node src/index.js",
