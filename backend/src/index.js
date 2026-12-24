@@ -30,7 +30,9 @@ try {
   const state=await checkDatabase(pool,config);
   console.log('PASS: koneksi database, migrasi 1-6, 11 hak akses, dan 9 rekonsiliasi KOPRA.');
   console.log(JSON.stringify(state,null,2));
-  server=buildServer(pool,config,createAuth(username=>lookupUser(authPool,username),{allowTestPassword:config.db.database==='kopra_test_20261223'&&config.db.port===5433}));
+  const legacyTest=config.db.database==='kopra_test_20261223'&&config.db.port===5433;
+  const isolatedTest=env.KOPRA_AUDIT_TEST_PASSWORD3==='1'&&config.db.database==='kopra_test_audit_20261224'&&config.db.host==='127.0.0.1'&&config.db.port===5434&&config.http.host==='127.0.0.1'&&config.http.port===3091;
+  server=buildServer(pool,config,createAuth(username=>lookupUser(authPool,username),{allowTestPassword:legacyTest||isolatedTest}));
   const ready=once(server,'listening');
   server.listen(config.http.port,config.http.host);
   await ready;
