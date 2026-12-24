@@ -4,7 +4,7 @@ SET LOCAL search_path=pg_catalog,kopra;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
 DO $$ BEGIN
- IF current_database()<>'kopra_test_3a32_20261225' OR current_user<>'postgres'
+ IF current_database() NOT IN ('kopra_test_3a32_20261225','kopra_test_3a33_20261225') OR current_user<>'postgres'
  OR inet_server_port() IS DISTINCT FROM 5434 OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet
  OR lower(replace(current_setting('data_directory'),chr(92),'/'))<>'d:/project/kopra-audit-pg18'
  OR current_setting('server_version_num')::int NOT BETWEEN 180000 AND 189999
@@ -13,15 +13,16 @@ DO $$ BEGIN
  IF EXISTS(SELECT FROM kopra.partners) OR EXISTS(SELECT FROM kopra.users)
  THEN RAISE EXCEPTION 'STOP: expected empty candidate before installing 008'; END IF;
 END $$;
-CREATE ROLE kopra_test_3a32_20261225_master_read_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-CREATE ROLE kopra_test_3a32_20261225_master_read LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD NULL;
-GRANT CONNECT ON DATABASE kopra_test_3a32_20261225 TO kopra_test_3a32_20261225_master_read;
-ALTER ROLE kopra_test_3a32_20261225_master_read IN DATABASE kopra_test_3a32_20261225 SET default_transaction_read_only=on;
-GRANT USAGE ON SCHEMA kopra TO kopra_test_3a32_20261225_master_read,kopra_test_3a32_20261225_master_read_owner;
-GRANT CREATE ON SCHEMA kopra TO kopra_test_3a32_20261225_master_read_owner;
-GRANT SELECT(id,role_code,active) ON kopra.users TO kopra_test_3a32_20261225_master_read_owner;
-GRANT SELECT(id,code,name,kind,village_id,active,credit_limit,created_at) ON kopra.partners TO kopra_test_3a32_20261225_master_read_owner;
-GRANT SELECT(id,name,island) ON kopra.villages TO kopra_test_3a32_20261225_master_read_owner;
+SELECT current_database() AS audit_db,current_database()||'_master_read' AS mr,current_database()||'_master_read_owner' AS mr_owner,current_database()||'_api' AS report_role,current_database()||'_auth' AS auth_role \gset
+CREATE ROLE :"mr_owner" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE :"mr" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+GRANT CONNECT ON DATABASE :"audit_db" TO :"mr";
+ALTER ROLE :"mr" IN DATABASE :"audit_db" SET default_transaction_read_only=on;
+GRANT USAGE ON SCHEMA kopra TO :"mr",:"mr_owner";
+GRANT CREATE ON SCHEMA kopra TO :"mr_owner";
+GRANT SELECT(id,role_code,active) ON kopra.users TO :"mr_owner";
+GRANT SELECT(id,code,name,kind,village_id,active,credit_limit,created_at) ON kopra.partners TO :"mr_owner";
+GRANT SELECT(id,name,island) ON kopra.villages TO :"mr_owner";
 
 -- Only the trusted backend may supply p_actor from a verified session.
 -- SQL has an independent actor/role check; the role can invoke only these two gateways.
@@ -56,10 +57,10 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION kopra.master_read_list(bigint,text,text,bigint,boolean,integer,integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION kopra.master_read_detail(bigint,bigint) FROM PUBLIC;
-ALTER FUNCTION kopra.master_read_list(bigint,text,text,bigint,boolean,integer,integer) OWNER TO kopra_test_3a32_20261225_master_read_owner;
-ALTER FUNCTION kopra.master_read_detail(bigint,bigint) OWNER TO kopra_test_3a32_20261225_master_read_owner;
-REVOKE CREATE ON SCHEMA kopra FROM kopra_test_3a32_20261225_master_read_owner;
-GRANT EXECUTE ON FUNCTION kopra.master_read_list(bigint,text,text,bigint,boolean,integer,integer),kopra.master_read_detail(bigint,bigint) TO kopra_test_3a32_20261225_master_read;
+ALTER FUNCTION kopra.master_read_list(bigint,text,text,bigint,boolean,integer,integer) OWNER TO :"mr_owner";
+ALTER FUNCTION kopra.master_read_detail(bigint,bigint) OWNER TO :"mr_owner";
+REVOKE CREATE ON SCHEMA kopra FROM :"mr_owner";
+GRANT EXECUTE ON FUNCTION kopra.master_read_list(bigint,text,text,bigint,boolean,integer,integer),kopra.master_read_detail(bigint,bigint) TO :"mr";
 
 CREATE VIEW kopra.v_master_read_security AS
 SELECT (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) AS migrations,
@@ -79,23 +80,23 @@ SELECT (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) AS mig
  AND (SELECT count(*) FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.oid IN ('kopra.master_read_list(bigint,text,text,bigint,boolean,integer,integer)'::regprocedure,'kopra.master_read_detail(bigint,bigint)'::regprocedure) AND p.prosecdef AND r.rolname=current_database()||'_master_read_owner' AND NOT r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolcreaterole AND NOT r.rolcreatedb AND NOT r.rolinherit AND NOT r.rolreplication AND NOT r.rolbypassrls AND NOT EXISTS(SELECT FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid) AND EXISTS(SELECT FROM unnest(p.proconfig) a WHERE replace(a,' ','')='search_path=pg_catalog,pg_temp') AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=2
  AS passed;
 REVOKE ALL ON kopra.v_master_read_security FROM PUBLIC;
-GRANT SELECT ON kopra.v_master_read_security TO kopra_test_3a32_20261225_master_read;
+GRANT SELECT ON kopra.v_master_read_security TO :"mr";
 INSERT INTO kopra.migrations(version,name) VALUES(8,'candidate restricted master read gateway');
 
-SET LOCAL ROLE kopra_test_3a32_20261225_master_read;
+SET LOCAL ROLE :"mr";
 DO $$ BEGIN
  IF (SELECT passed FROM kopra.v_master_read_security) IS DISTINCT FROM true
  THEN RAISE EXCEPTION 'Master read ACL gate failed'; END IF;
 END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a32_20261225_api;
+SET LOCAL ROLE :"report_role";
 DO $$ BEGIN
  IF (SELECT count(*) FROM kopra.v_backend_security)<>11 OR EXISTS(SELECT FROM kopra.v_backend_security WHERE passed IS DISTINCT FROM true)
  OR (SELECT count(*) FROM kopra.v_reconciliation)<>9 OR EXISTS(SELECT FROM kopra.v_reconciliation WHERE difference IS DISTINCT FROM 0)
  THEN RAISE EXCEPTION 'Report ACL/reconciliation regression'; END IF;
 END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a32_20261225_auth;
+SET LOCAL ROLE :"auth_role";
 DO $$ BEGIN
  IF (SELECT passed FROM kopra.v_auth_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Auth ACL regression'; END IF;
 END $$;
