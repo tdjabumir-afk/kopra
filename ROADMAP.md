@@ -12,18 +12,18 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 ## Tahap 1 — Fondasi (dilaporkan selesai awal, menunggu verifikasi)
 - [ ] 1A Arsitektur
 - [x] ✅ 1B Repository GitHub — repository terverifikasi 2026-12-24
-- [ ] 1C PostgreSQL
-- [ ] 1D Struktur tabel
-- [ ] 1E Migrasi awal
+- [x] ✅ 1C PostgreSQL — instance audit terpisah port 5434 aktif (2026-12-24)
+- [x] ✅ 1D Struktur tabel — replay dan uji struktur lulus pada sandbox audit
+- [x] ✅ 1E Migrasi awal — replay migrasi lengkap lulus pada sandbox audit
 - [ ] 1F Rancangan UI
 
 ## Tahap 2 — Backend dan keamanan
-- [ ] 2A Fondasi API
-- [ ] 2B.1 Koneksi database
-- [ ] 2B.2 Fungsi transaksi dan buku besar
-- [ ] 2B.3A 🟠 Autentikasi dan keamanan transaksi (fokus sekarang)
+- [x] ✅ 2A Fondasi API — backend lokal ready, 17/17 npm test lulus
+- [x] ✅ 2B.1 Koneksi database — health nyata pada port 5433 lulus
+- [x] ✅ 2B.2 Fungsi transaksi dan buku besar — smoke, rekonsiliasi 9/9 dan replay SQL sandbox audit lulus; API transaksi tulis belum aktif
+- [ ] 2B.3A 🟠 Autentikasi dan keamanan transaksi (fokus sekarang) — audit SQL replay port 5434 lulus; uji HTTP lengkap dan batas sesi masih diperlukan; audit SQL langsung instance lama port 5433 belum berjalan
 - [x] ✅ 2B.3B Login Owner — PASS 2026-12-24 (6caa56f)
-- [ ] 2B.3C Hak akses
+- [ ] 2B.3C Hak akses — ACL API/AUTH database sandbox audit lulus; cakupan role aplikasi belum seluruhnya diverifikasi
 - [ ] 2B.3D Token dan sesi — login/logout nyata dan unit test kedaluwarsa/revokasi lulus; audit batas sesi masih diperlukan
 - [ ] 2B.4 Audit keamanan API
 - [ ] 2B.5 Finalisasi backend GitHub
@@ -160,8 +160,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | Tanggal | Tahap | Bukti | Status |
 |---|---|---|---|
 | 2026-12-24 | 1B | Repository GitHub tersedia | ✅ |
-
 | 2026-12-24 | 2B.3B | Sandbox lokal, commit 6caa56f: verify-auth.ps1 PASS login OWNER, session, report, logout, token revoked 401; migrasi 1–6, rekonsiliasi 9/9 | ✅ |
 | 2026-12-24 | 2B.3A | Health dan login lulus; audit SQL dan keamanan tambahan belum diverifikasi | 🟠 |
-
 | 2026-12-24 | 2B.3A | npm test pada sandbox lokal 6caa56f: 17/17 PASS, 0 gagal; audit PostgreSQL langsung masih diperlukan | 🟠 |
+| 2026-12-24 | 1C–1E, 2B.2, 2B.3A | Replay lokal terisolasi port 5434, kopra_test_audit_20261224: setup-local sukses; 003 PASS 11 ACL, 5 penolakan, 9 rekonsiliasi; 004 PASS 11 view; 005 PASS 4 penolakan dan gateway login; rollback. Berdasarkan screenshot operator; audit langsung port 5433 tertunda karena kredensial. | ✅ (replay saja) |
