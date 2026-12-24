@@ -10,7 +10,7 @@ DO $$ BEGIN
  OR EXISTS(SELECT 1 FROM kopra.v_backend_security WHERE passed IS DISTINCT FROM true) THEN
    RAISE EXCEPTION 'Hak akses backend KOPRA tidak sesuai';
  END IF;
- IF (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) IS DISTINCT FROM ARRAY[1,2,3,4,5] THEN
+ IF coalesce((SELECT array_agg(version ORDER BY version) FROM kopra.migrations),ARRAY[]::integer[]) NOT IN (ARRAY[1,2,3,4,5],ARRAY[1,2,3,4,5,6]) THEN
    RAISE EXCEPTION 'Migrasi tidak sesuai';
  END IF;
  IF (SELECT count(*) FROM kopra.v_reconciliation)<>9

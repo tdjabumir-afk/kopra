@@ -1,35 +1,48 @@
-# Backend KOPRA — Tahap 2B.2 (read-only)
+# Backend KOPRA — Tahap 2B.3A (auth, transaksi bisnis read-only)
 
 Node.js 24, PostgreSQL 18; host loopback 127.0.0.1; API port 3090.
 Upgrade dari 2B.1 tidak mengubah password API atau data bisnis.
 
-## Upgrade sandbox Windows yang sudah lulus 2B.1
+## Upgrade sandbox Windows yang sudah lulus 2B.2
 
-Hentikan hanya server KOPRA dengan Ctrl+C. Di PowerShell dalam project KOPRA
-setelah checkout commit 2B.2:
+Hentikan hanya backend KOPRA. Checkout branch 2B.3A, lalu jalankan
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\upgrade-auth.ps1`.
+Target tetap 127.0.0.1:5433 / kopra_test_20261223. Masukkan password postgres,
+lalu buat password role AUTH khusus yang berbeda dari API. Ini tidak mereset
+password API lama atau akun aplikasi. Jika migrasi gagal jangan lanjut.
+Migrasi 001-005 tidak diubah. Jangan ulang upgrade-reports setelah migrasi 006.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\upgrade-reports.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-backend.ps1
-```
+Start dengan `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-backend.ps1`.
+Prompt pertama password API lama, kedua password AUTH baru. Kunci laporan
+internal dibuat otomatis. Backend tetap read-only dan menguji 11 laporan.
+Health: stage 2B.3A, migrations [1,2,3,4,5,6], security 11/11, reconciliation 9/9.
+Untuk fresh sandbox, setup-local replay hingga 006; setup-security memberi
+password API, upgrade-auth memberi password AUTH.
 
-Upgrade memakai password postgres port 5433; target tetap
-kopra_test_20261223. Migrasi 005 bersifat transaksional dan dapat diaudit ulang.
-Jangan ulang setup-security untuk upgrade: skrip tersebut khusus pemberian
-password API pada instalasi baru. Start meminta hanya password API yang sudah ada (bukan postgres).
-Kunci laporan acak 64 karakter dibuat otomatis dalam memori Node, tanpa
-clipboard atau file. Server menguji 11 endpoint HTTP nyata dengan kunci itu
-serta penolakan 401, 400, 405. Jika gagal server berhenti. Target:
-`PASS: HTTP 11/11 laporan`, lalu alamat health.
-Buka http://127.0.0.1:3090/api/v1/health untuk melihat stage 2B.2, ready,
-migrations [1,2,3,4,5], readOnly true, security 11/11 dan reconciliation 9/9.
+Jika tabel users masih benar-benar kosong, setelah dependency terpasang,
+jalankan secara eksplisit `scripts/bootstrap-owner.ps1` di terminal terpisah.
+Membuat hanya username owner, role OWNER, satu audit log; abort jika tabel
+sudah memiliki akun. Tidak mengubah akun lama atau catatan finansial.
+Password owner >=12 karakter dan bukan password database. Jangan memakai
+password yang sama dengan role API/AUTH. Tidak ada akun default otomatis.
+Setelah server aktif, jalankan `scripts/verify-auth.ps1`: login owner, me,
+laporan stok, logout, token lama 401. Tidak mencetak token atau data bisnis.
 
-Mode manual untuk developer: jalankan `npm start` dengan password API dan
-KOPRA_REPORT_TOKEN valid yang disediakan lewat environment lokal sementara.
-Skrip verify-reports.ps1 hanya diperlukan untuk mode manual dengan kunci
-yang diketahui. Jangan simpan kunci di GitHub. Mode otomatis tidak membuka
-akses laporan ke browser/frontend dan kunci tidak diketahui operator;
-integrasi login merupakan tahap berikutnya.
+## Autentikasi
+
+POST /api/v1/auth/login JSON {username,password}; GET /api/v1/auth/me dan POST
+/api/v1/auth/logout dengan Authorization: Bearer token sesi.
+Password scrypt salt acak; hanya format baru yang didukung, akun dengan hash
+lama tidak otomatis diubah. Respons login berisi token sesi dan profil tanpa
+hash. Sesi hanya di memori (hilang saat restart), timeout idle 30 menit,
+maksimum 8 jam, 128 sesi, maksimum 10 percobaan login/menit, 2 login bersamaan.
+Status aktif, role dan fingerprint hash dicek ulang dari DB setiap akses sesi.
+OWNER, ADMIN, AKUNTAN mendapat reports:read; role lain ditolak dengan 403.
+Kunci internal 2B.2 dipertahankan untuk self-test. Tidak ada izin transaksi
+tulis untuk role mana pun. Ini hanya untuk sandbox lokal; otorisasi bisnis,
+audit login persisten, TLS dan deployment production masih tahap berikutnya.
+Role AUTH hanya dapat menjalankan gateway autentikasi dan membaca view audit,
+bukan membaca tabel users langsung atau menjalankan fungsi bisnis.
 
 ## Kontrak API
 
@@ -61,7 +74,7 @@ limit/offset menggunakan parameter.
 
 ## Batas tahap
 
-Kunci lokal bukan autentikasi pengguna/role aplikasi; hanya sandbox loopback
+Kunci internal bukan autentikasi pengguna; seluruh layanan hanya sandbox loopback
 untuk uji operator. Jangan ekspos ke LAN/internet atau simpan di frontend.
 Tidak ada CORS, API write, password hash, nomor telepon/rekening, akses tabel
 bisnis langsung, fungsi transaksi, atau pembuatan objek. Hak akses report
@@ -70,5 +83,5 @@ termasuk penolakan akses lain. Tidak mengubah ACL database lain atau pg_hba.
 Role PostgreSQL adalah per cluster; isolasi produksi perlu cluster/kebijakan
 koneksi terpisah dan autentikasi/otorisasi pengguna.
 Node tests memakai pool simulasi; verifikasi PostgreSQL 18 langsung
-(003_backend_security.sql dan 004_reports.sql) serta 11 HTTP endpoint lokal
+(003_backend_security.sql, 004_reports.sql, 005_auth_security.sql), 11 HTTP endpoint lokal dan login nyata
 wajib sebelum menganggap tahap lulus. Jangan deploy produksi.

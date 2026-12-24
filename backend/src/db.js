@@ -50,7 +50,7 @@ export async function checkDatabase(pool,config) {
     if (identity.read_only !== 'on') throw coded('Koneksi harus read-only.','KOPRA_READ_ONLY_REQUIRED');
     const {rows:migrations} = await client.query('SELECT version FROM kopra.migrations ORDER BY version');
     const versions = migrations.map(row => Number(row.version));
-    if (versions.length !== 5 || versions.some((v,i)=>v!==i+1)) throw coded('Migrasi KOPRA 1-5 belum lengkap atau versinya tidak sesuai tahap 2B.2.','KOPRA_MIGRATIONS_MISMATCH');
+    if (versions.length !== (config.authDb?6:5) || versions.some((v,i)=>v!==i+1)) throw coded('Migrasi KOPRA belum lengkap atau versinya tidak sesuai tahap.','KOPRA_MIGRATIONS_MISMATCH');
     const {rows:security} = await client.query('SELECT check_name,passed FROM kopra.v_backend_security ORDER BY check_name');
     const securityChecks=['DATABASE_PRIVILEGES','HEALTH_READ','IDENTITY','NO_FUNCTION_EXECUTE','NO_MEMBERSHIP','NO_OTHER_READ','NO_SEQUENCE_ACCESS','NO_TABLE_WRITE','REPORT_READ','ROLE_FLAGS','SCHEMA_PRIVILEGES'];
     if (security.length!==securityChecks.length || security.some((r,i)=>r.check_name!==securityChecks[i] || r.passed!==true)) throw coded('Hak akses akun API KOPRA tidak sesuai tahap 2B.2.','KOPRA_SECURITY_FAILED');

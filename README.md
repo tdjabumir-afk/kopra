@@ -1,6 +1,6 @@
-# KOPRA Terpadu — Tahap 2B.2: API laporan read-only PostgreSQL 18
+# KOPRA Terpadu — Tahap 2B.3A: Autentikasi dan keamanan PostgreSQL 18
 
-Repository khusus **tdjabumir-afk/kopra**. Tidak terhubung ke ARUshop2. Rancangan mengikuti Sistem Bisnis Kopra v1.1 (susut pembelian 7% dan standar susut gudang 7%). Backend lokal tersedia dalam mode read-only (health dan 11 laporan); transaksi API dan login aplikasi belum aktif.
+Repository khusus **tdjabumir-afk/kopra**. Tidak terhubung ke ARUshop2. Rancangan mengikuti Sistem Bisnis Kopra v1.1 (susut pembelian 7% dan standar susut gudang 7%). Backend lokal tersedia dalam mode read-only (health dan 11 laporan); transaksi API belum aktif; login aplikasi tersedia pada sandbox dengan role terpisah.
 
 ## Isi
 - `database/migrations/001_schema.sql`: tabel master, pembelian, piutang kulakan, kas/bank, kasir, gudang, penjualan, jurnal, audit dan idempotency.
@@ -8,6 +8,8 @@ Repository khusus **tdjabumir-afk/kopra**. Tidak terhubung ke ARUshop2. Rancanga
 - `003_reporting_views.sql`: saldo piutang, umur dan kartu piutang, stok, laba rugi, neraca, arus kas, neraca saldo dan rekonsiliasi.
 - `004_backend_security.sql`: role API minimum unik per sandbox dan audit ACL.
 - `005_read_only_reports.sql`: whitelist hak SELECT 11 view laporan dan audit akses.
+- `006_auth_foundation.sql`: gateway login dan role auth read-only.
+- `database/tests/005_auth_security.sql`: uji role auth dan akses terlarang.
 - `database/tests/004_reports.sql`: kueri laporan memakai role API.
 - `database/tests/003_backend_security.sql`: audit hak akses role API tanpa perubahan data.
 - `backend/`: backend Node.js read-only; panduan upgrade di [backend/README.md](backend/README.md).
