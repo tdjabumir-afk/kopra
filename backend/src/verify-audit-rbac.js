@@ -10,7 +10,7 @@ const adminPassword=process.env.KOPRA_AUDIT_ADMIN_PASSWORD;
 delete process.env.KOPRA_AUDIT_ADMIN_PASSWORD;
 const users=[];
 let client,connected=false,passed=false,phase='target';
-const expect=(condition)=>{if(!condition)throw Error('assertion failed');};
+const expect=(condition,label='AUDIT_ASSERTION_FAILED')=>{if(!condition)throw Object.assign(Error(label),{auditLabel:label});};
 async function request(path,{method='GET',token,body}={}){
   const headers={};
   if(token)headers.Authorization='Bearer '+token;
@@ -33,13 +33,29 @@ async function deactivate(user){
   user.disabled=true;
 }
 try{
-  expect(Boolean(adminPassword));
+  phase='administrator input';
+  expect(Boolean(adminPassword),'ADMIN_PASSWORD_EMPTY');
+  phase='HTTP health port 3091';
   const health=await request('/health');
-  expect(health.status===200&&health.data.stage==='2B.3A'&&health.data.status==='ready'&&health.data.database.database===database&&health.data.database.port===port&&health.data.database.readOnly===true);
+  const meta=health.data?.database;
+  console.log('HTTP target: '+JSON.stringify({http:health.status,stage:health.data?.stage,status:health.data?.status,database:meta?.database,port:meta?.port,readOnly:meta?.readOnly}));
+  expect(health.status===200,'HEALTH_HTTP_STATUS');
+  expect(health.data.stage==='2B.3A','HEALTH_STAGE');
+  expect(health.data.status==='ready','HEALTH_NOT_READY');
+  expect(meta?.database===database,'HEALTH_DATABASE');
+  expect(meta?.port===port,'HEALTH_DATABASE_PORT');
+  expect(meta?.readOnly===true,'HEALTH_READ_ONLY');
+  phase='PostgreSQL administrator login port 5434';
   client=new pg.Client({host,port,database,user:'postgres',password:adminPassword,ssl:false,connectionTimeoutMillis:5000,statement_timeout:10000});
   await client.connect();connected=true;
+  phase='PostgreSQL target identity';
   const {rows:[r]}=await client.query("SELECT current_database() AS db,inet_server_port() AS port,current_user AS role,current_setting('data_directory') AS dir,(SELECT array_agg(version ORDER BY version)::text FROM kopra.migrations) AS migrations");
-  expect(r.db===database&&r.port===port&&r.role==='postgres'&&r.dir.replaceAll('\\','/').toLowerCase()==='d:/project/kopra-audit-pg18'&&r.migrations==='{1,2,3,4,5,6}');
+  console.log('SQL target: '+JSON.stringify({database:r.db,port:r.port,role:r.role,dir:r.dir,migrations:r.migrations}));
+  expect(r.db===database,'SQL_DATABASE');
+  expect(r.port===port,'SQL_PORT');
+  expect(r.role==='postgres','SQL_ADMIN_ROLE');
+  expect(r.dir.replaceAll('\\','/').toLowerCase()==='d:/project/kopra-audit-pg18','SQL_DATA_DIRECTORY');
+  expect(r.migrations==='{1,2,3,4,5,6}','SQL_MIGRATIONS');
   console.log('PASS: isolated audit database and HTTP target.');
   phase='create test-only accounts';
   const nonce=randomBytes(6).toString('hex');
@@ -79,7 +95,7 @@ try{
   }
   passed=true;
 }catch(e){
-  console.error('STOP: '+phase+' ['+(/^[0-9A-Z]{5}$/.test(e.code??'')?e.code:'AUDIT_ASSERTION_FAILED')+']; no credentials or business data printed.');
+  console.error('STOP: '+phase+' ['+(e.auditLabel??(/^[0-9A-Z]{5}$/.test(e.code??'')?e.code:'AUDIT_OPERATION_FAILED'))+']; no credentials or business data printed.');
   process.exitCode=1;
 }finally{
   if(connected){
