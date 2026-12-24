@@ -35,7 +35,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
   - [ ] 3A.3 🟠 Backend API master data
     - [x] ✅ 3A.3.1 Audit integrasi backend dengan migrasi 007 — PASS 8/8 READ ONLY pada checkout b1f9a40 (2026-12-25), API/AUTH existing login nyata, 11 laporan, ACL 11/11, rekonsiliasi 9/9, kandidat simulated ACL dan penolakan versi 007/HTTP 503 sesuai desain.
     - [x] ✅ 3A.3.2 API daftar dan pencarian pelanggan — kandidat PASS Windows 9/9 pada 6b1aa41 (2026-12-25), PR #3 merged; role master read terpisah, OWNER/ADMIN, legacy backend tetap, produksi belum aktif.
-    - [ ] 3A.3.3 API tambah pelanggan — 🟠 kandidat PR #4, unit mock SQL/HTTP 7/7 PASS; menunggu Windows SQL/HTTP 10/10 (belum merge).
+    - [x] ✅ 3A.3.3 API tambah pelanggan — kandidat PASS Windows 10/10 pada aa986ce (2026-12-25), PR #4 merged; kode otomatis, idempotensi, audit atomik, role terpisah; produksi belum aktif.
     - [ ] 3A.3.4 API edit pelanggan
     - [ ] 3A.3.5 API aktif dan nonaktif pelanggan
     - [ ] 3A.3.6 Validasi token, role dan anti-duplikasi
@@ -208,3 +208,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 3A.3.2 | Screenshot operator Windows checkout 6b1aa41 (HEAD dan origin feature): PASS 9/9 kandidat 008, actual role master-read/auth login, OWNER/ADMIN allowed; anonymous 401, empat role lain 403; literal search/filter/pagination/detail, direct table/write/sequence denied, logout dan disabled revocation, ACL laporan 11/11 dan rekonsiliasi 9/9 tetap. Seluruh user/partner sintetis inactive, password sementara dicabut, tidak ada penghapusan. PR #3 merged ke main (5f8b582); bukti runtime operator, bukan GitHub CI. Migrasi normal/backend lama tidak berubah; produksi belum aktif. | ✅ (kandidat) |
 
 | 2026-12-25 | 3A.3.3 | Kandidat draft PR #4 (aa986ce), database terpisah 1–9 port 5434, role create terpisah, OWNER/ADMIN, kode otomatis, idempotency+audit atomik, unik nama normalisasi/kategori/desa (aturan kandidat). Unit mock 7/7 PASS, syntax runner PASS; file GitHub 8/8 cocok. Menunggu runtime PostgreSQL Windows 10/10, termasuk concurrency, read ACL, report 11/11 dan rekonsiliasi 9/9 serta cleanup. Migrasi reguler dan executable legacy/3A.3.2 tidak berubah. | 🟠 |
+
+| 2026-12-25 | 3A.3.3 | Log operator Windows checkout aa986ce (HEAD dan origin feature): PASS 10/10 migrasi 1–9, actual create/read/auth login, RBAC, kode 3 kategori, bigint exact, 10 invalid, replay 201/200 dan conflict 409, race 201/200 dan 201/409, 7 rows/audit/idempotency records masing-masing, SQL/read ACL, revoke, laporan 11/11, reconciliation 9/9, semua user/partner sintetis inactive dan password sementara dicabut, audit retained. PR #4 merged ke main b5ca85d; bukti runtime operator (bukan GitHub CI). Migrasi reguler dan executable backend lama tidak berubah, produksi belum aktif. | ✅ (kandidat) |
