@@ -74,21 +74,24 @@ function responseError(e){
  if(['23503','23514','22023','22P02','22003'].includes(e?.code))return [400,'INVALID_REQUEST'];
  return [503,'EDIT_UNAVAILABLE'];
 }
-export function buildEditServer(pool,cfg,auth){
+export function buildEditServer(pool,cfg,auth,{onDiagnostic=()=>{}}={}){
  return createServer(async(req,res)=>{
   const requestId=randomUUID();
   const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Request-ID':requestId});res.end(JSON.stringify({...data,requestId}))};
   const reject=(status,code)=>send(status,{ok:false,error:{code}});
+  let endpoint='ROUTING';
   try{
    if(!req.url?.startsWith('/'))throw invalid();
    const url=new URL(req.url,'http://127.0.0.1');
    if(url.origin!=='http://127.0.0.1'||url.search)throw invalid();
    const path=url.pathname;
    if(path==='/api/v1/health'){
+    endpoint='HEALTH';
     if(req.method!=='GET'){res.setHeader('Allow','GET');return reject(405,'METHOD_NOT_ALLOWED')}
     await checkEditDatabase(pool,cfg);return send(200,{ok:true,stage:'3A.3.4',mode:'edit-only-candidate'});
    }
    if(['/api/v1/auth/login','/api/v1/auth/me','/api/v1/auth/logout'].includes(path)){
+    endpoint=path.endsWith('/login')?'LOGIN':path.endsWith('/me')?'ME':'LOGOUT';
     const method=path.endsWith('/me')?'GET':'POST';
     if(req.method!==method){res.setHeader('Allow',method);return reject(405,'METHOD_NOT_ALLOWED')}
     if(path.endsWith('/login'))return send(200,{ok:true,...await auth.login(await body(req))});
@@ -97,6 +100,7 @@ export function buildEditServer(pool,cfg,auth){
    }
    const m=/^\/api\/v1\/partners\/([^/]+)$/.exec(path);
    if(!m)return reject(404,'NOT_FOUND');
+   endpoint=req.method==='GET'?'PROFILE_GET':req.method==='PATCH'?'PROFILE_PATCH':'PROFILE_OTHER';
    const id=m[1];
    if(!validId(id))throw invalid();
    if(!['GET','PATCH'].includes(req.method)){res.setHeader('Allow','GET, PATCH');return reject(405,'METHOD_NOT_ALLOWED')}
@@ -110,6 +114,11 @@ export function buildEditServer(pool,cfg,auth){
    const p=parseEdit(await body(req),req.headers['idempotency-key']);
    const result=await editPartner(pool,cfg,actor.id,id,p);
    return send(200,{ok:true,...result});
-  }catch(e){const [status,code]=responseError(e);return reject(status,code);}
+  }catch(e){const [status,code]=responseError(e);
+   // Candidate runner callback only: fixed route label, status, allowlisted internal code; never message, SQL, request or data.
+   const safeCode=typeof e?.code==='string'&&(/^[0-9A-Z]{5}$/.test(e.code)||['INVALID_REQUEST','INVALID_LOGIN','INVALID_CREDENTIALS','UNAUTHORIZED','BODY_TOO_LARGE','LOGIN_RATE_LIMIT','SESSION_LIMIT'].includes(e.code))?e.code:'UNCLASSIFIED';
+   try{onDiagnostic({endpoint,status,code:safeCode});}catch{}
+   return reject(status,code);
+  }
  });
 }
