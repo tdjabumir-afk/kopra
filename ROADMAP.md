@@ -31,7 +31,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 ## Tahap 3 — Master data
 - [ ] 3A 🟠 Pelanggan dan pemasok
   - [x] ✅ 3A.1 Audit struktur master data — PASS 7/7 pada sandbox PostgreSQL 18 port 5434 (2026-12-25, checkout 6755b6c); semua anomali 0, rekonsiliasi 9/9, READ ONLY/ROLLBACK.
-  - [ ] 3A.2 Validasi identitas dan kode pelanggan
+  - [ ] 3A.2 🟠 Validasi identitas dan kode pelanggan — kandidat 007 di PR #2 (PTN/PGL/PBL, validasi, audit, soft deactivate); menunggu pengujian database kandidat terpisah pada 5434.
   - [ ] 3A.3 Backend API master data
   - [ ] 3A.4 Form tambah, edit dan pencarian
   - [ ] 3A.5 Integrasi informasi saldo piutang
@@ -188,3 +188,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 3A.1 | Review migrasi 001–006: partners/villages tersedia, FK transaksi, limit kredit, view piutang; celah kode kosong/normalisasi/CRUD terotorisasi didokumentasikan. Audit SQL read-only dan launcher DPAPI tersedia (b3d72c3/e1a703c/dffae2ce), konsistensi source statis 9/9; PostgreSQL/PowerShell tidak tersedia di lingkungan review, menunggu PASS 7/7 operator Windows. Tidak ada migrasi, perubahan data atau ARUshop. | 🟠 |
 
 | 2026-12-25 | 3A.1 | Screenshot operator Windows checkout 6755b6c (HEAD main, origin/main): audit master data 7/7 PASS; PostgreSQL 18 port 5434, migrasi 1–6, kolom/identity/default, PK/UNIQUE/CHECK, 5 FK tanpa cascade, ACL API/AUTH, 6 agregat anomali semuanya 0, rekonsiliasi 9/9 tanpa selisih, READ ONLY dan ROLLBACK. Tidak menguji CRUD, produksi atau ARUshop. | ✅ |
+
+| 2026-12-25 | 3A.2 | Draft PR #2 head c9dbbf1: kandidat migrasi 007, SQL 8 kelompok, 6 koneksi concurrency, launcher DPAPI untuk database baru kopra_test_3a2_20261225; static source 11/11 dan Node syntax PASS, file GitHub terverifikasi. Runtime PostgreSQL/PowerShell belum tersedia di lingkungan review; menunggu bukti operator. Existing audit 1–6, backend aktif, ARUshop tidak diubah. | 🟠 |
