@@ -29,7 +29,15 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [x] ✅ 2B.5 Finalisasi backend GitHub — PR #1 merged ke main (f413055); uji ulang operator 2026-12-25: npm test 23/23 dan VerifyAll PASS untuk sandbox read-only (5434/3091).
 
 ## Tahap 3 — Master data
-- [ ] 3A Pelanggan dan pemasok
+- [ ] 3A 🟠 Pelanggan dan pemasok
+  - [ ] 3A.1 🟠 Audit struktur master data — review source dan skrip read-only tersedia; menunggu PASS 7/7 sandbox lokal 5434.
+  - [ ] 3A.2 Validasi identitas dan kode pelanggan
+  - [ ] 3A.3 Backend API master data
+  - [ ] 3A.4 Form tambah, edit dan pencarian
+  - [ ] 3A.5 Integrasi informasi saldo piutang
+  - [ ] 3A.6 Hak akses dan anti-duplikasi
+  - [ ] 3A.7 Pengujian menyeluruh
+  - [ ] 3A.8 Merge GitHub dan finalisasi
 - [ ] 3B Pembeli
 - [ ] 3C Harga harian
 - [ ] 3D Riwayat harga
@@ -176,3 +184,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 2B.5 | PR #1 ditinjau dan merged ke main (f413055). Dua skrip konfigurasi sandbox lama diperbaiki dengan transaksi READ WRITE eksplisit; belum dieksekusi ulang pada port 5433. Tidak ada GitHub Actions run pada head cf20692. Menunggu uji ulang lokal main dengan npm test dan VerifyAll pada sandbox 5434/3091. | 🟠 |
 
 | 2026-12-25 | 2B.5 | Screenshot operator setelah instruksi pull main: npm test 23/23 PASS, 0 gagal/skip/cancel, 7,782 s; VerifyAll PASS: Owner, 11/11 laporan, logout/revocation 401, RBAC 6/6 (200/403 sesuai role), akun simulasi nonaktif, audit trail tersimpan, target database audit 5434 read-only dengan migrasi 1–6. SHA checkout tidak tampak pada screenshot; merge f413055 terverifikasi di GitHub. Tidak mencakup API tulis, produksi atau regresi ARUshop. | ✅ |
+
+| 2026-12-25 | 3A.1 | Review migrasi 001–006: partners/villages tersedia, FK transaksi, limit kredit, view piutang; celah kode kosong/normalisasi/CRUD terotorisasi didokumentasikan. Audit SQL read-only dan launcher DPAPI tersedia (b3d72c3/e1a703c/dffae2ce), konsistensi source statis 9/9; PostgreSQL/PowerShell tidak tersedia di lingkungan review, menunggu PASS 7/7 operator Windows. Tidak ada migrasi, perubahan data atau ARUshop. | 🟠 |
