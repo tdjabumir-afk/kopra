@@ -23,7 +23,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [x] ✅ 2B.2 Fungsi transaksi dan buku besar — smoke, rekonsiliasi 9/9 dan replay SQL sandbox audit lulus; API transaksi tulis belum aktif
 - [x] ✅ 2B.3A Autentikasi dan keamanan transaksi — PASS untuk ruang lingkup sandbox read-only: replay SQL port 5434, HTTP 11/11 port 3091, proteksi 401/400/405, login Owner nyata pada port 3090 sebelumnya. Akses write, audit instance lama port 5433, hak akses aplikasi lengkap dan batas sesi bukan dinyatakan lulus.
 - [x] ✅ 2B.3B Login Owner — PASS 2026-12-24 (6caa56f)
-- [ ] 2B.3C 🟠 Hak akses (fokus berikutnya) — ACL API/AUTH database sandbox audit lulus; cakupan role aplikasi belum seluruhnya diverifikasi
+- [ ] 2B.3C 🟠 Hak akses (fokus berikutnya) — ACL API/AUTH database sandbox audit lulus; konfigurasi kredensial lokal DPAPI berhasil; cakupan role aplikasi belum seluruhnya diverifikasi
 - [ ] 2B.3D Token dan sesi — login/logout nyata dan unit test kedaluwarsa/revokasi lulus; audit batas sesi masih diperlukan
 - [ ] 2B.4 Audit keamanan API — proteksi HTTP 401/400/405 dan 11 laporan read-only lulus di sandbox; audit final belum selesai
 - [ ] 2B.5 Finalisasi backend GitHub
@@ -165,3 +165,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-24 | 2B.3A | npm test pada sandbox lokal 6caa56f: 17/17 PASS, 0 gagal; audit PostgreSQL langsung masih diperlukan | 🟠 |
 | 2026-12-24 | 1C–1E, 2B.2, 2B.3A | Replay lokal terisolasi port 5434, kopra_test_audit_20261224: setup-local sukses; 003 PASS 11 ACL, 5 penolakan, 9 rekonsiliasi; 004 PASS 11 view; 005 PASS 4 penolakan dan gateway login; rollback. Berdasarkan screenshot operator; audit langsung port 5433 tertunda karena kredensial. | ✅ (replay saja) |
 | 2026-12-24 | 2B.3A | Screenshot operator: launcher audit commit 772c3d5; HTTP port 3091, migrasi 1–6, security 11/11, rekonsiliasi 9/9, proteksi HTTP 401/400/405, 11/11 endpoint laporan PASS. Scope read-only sandbox. Audit port 5433 lama masih tertunda. | ✅ |
+
+| 2026-12-24 | 2B.3C (persiapan) | Commit f5b3ebe: screenshot operator menunjukkan isolated PostgreSQL 5434 restart, SCRAM dan role terbatas tervalidasi, login postgres/API/AUTH PASS dengan konfigurasi baru, hash Owner test PASS, penyimpanan DPAPI lokal PASS. Password tiga huruf khusus sandbox; HTTP setelah rotasi belum diuji. | ✅ (konfigurasi saja) |
