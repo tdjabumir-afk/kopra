@@ -22,9 +22,9 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 2B.1 Koneksi database
 - [ ] 2B.2 Fungsi transaksi dan buku besar
 - [ ] 2B.3A 🟠 Autentikasi dan keamanan transaksi (fokus sekarang)
-- [ ] 2B.3B Login Owner
+- [x] ✅ 2B.3B Login Owner — PASS 2026-12-24 (6caa56f)
 - [ ] 2B.3C Hak akses
-- [ ] 2B.3D Token dan sesi
+- [ ] 2B.3D Token dan sesi — login, sesi, logout dan token revoked 401 lulus; timeout dan batas sesi belum diverifikasi
 - [ ] 2B.4 Audit keamanan API
 - [ ] 2B.5 Finalisasi backend GitHub
 
@@ -160,3 +160,6 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | Tanggal | Tahap | Bukti | Status |
 |---|---|---|---|
 | 2026-12-24 | 1B | Repository GitHub tersedia | ✅ |
+
+| 2026-12-24 | 2B.3B | Sandbox lokal, commit 6caa56f: verify-auth.ps1 PASS login OWNER, session, report, logout, token revoked 401; migrasi 1–6, rekonsiliasi 9/9 | ✅ |
+| 2026-12-24 | 2B.3A | Health dan login lulus; audit SQL dan keamanan tambahan belum diverifikasi | 🟠 |
