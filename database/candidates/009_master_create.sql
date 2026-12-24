@@ -4,7 +4,7 @@ SET LOCAL search_path=pg_catalog,kopra;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
 DO $$ BEGIN
- IF current_database()<>'kopra_test_3a33_20261225' OR current_user<>'postgres'
+ IF current_database() NOT IN ('kopra_test_3a33_20261225','kopra_test_3a34_20261225') OR current_user<>'postgres'
  OR inet_server_port() IS DISTINCT FROM 5434 OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet
  OR lower(replace(current_setting('data_directory'),chr(92),'/'))<>'d:/project/kopra-audit-pg18'
  OR current_setting('server_version_num')::int NOT BETWEEN 180000 AND 189999
@@ -16,18 +16,19 @@ END $$;
 -- No fuzzy matching, no merge or delete. Production rule awaits review.
 CREATE UNIQUE INDEX partner_candidate_identity_uq ON kopra.partners
  (lower(btrim(regexp_replace(name,'[[:space:]]+',' ','g'))),kind,(coalesce(village_id,0)));
-CREATE ROLE kopra_test_3a33_20261225_master_create_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-CREATE ROLE kopra_test_3a33_20261225_master_create LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD NULL;
-GRANT CONNECT ON DATABASE kopra_test_3a33_20261225 TO kopra_test_3a33_20261225_master_create;
-ALTER ROLE kopra_test_3a33_20261225_master_create IN DATABASE kopra_test_3a33_20261225 SET default_transaction_read_only=on;
-GRANT USAGE ON SCHEMA kopra TO kopra_test_3a33_20261225_master_create,kopra_test_3a33_20261225_master_create_owner;
-GRANT CREATE ON SCHEMA kopra TO kopra_test_3a33_20261225_master_create_owner;
-GRANT SELECT(id,active,role_code) ON kopra.users TO kopra_test_3a33_20261225_master_create_owner;
-GRANT SELECT(id,code,name,kind,village_id,active,credit_limit,created_at),INSERT(code,name,kind,village_id,phone,bank_account,credit_limit) ON kopra.partners TO kopra_test_3a33_20261225_master_create_owner;
-GRANT INSERT(actor_id,action,reference,detail) ON kopra.audit_logs TO kopra_test_3a33_20261225_master_create_owner;
-GRANT SELECT(actor_id,request_id,action,payload_hash,result),INSERT(actor_id,request_id,action,payload_hash,result) ON kopra.idempotency_keys TO kopra_test_3a33_20261225_master_create_owner;
-GRANT USAGE ON SEQUENCE kopra.partner_petani_seq,kopra.partner_pengumpul_seq,kopra.partner_pembeli_seq,kopra.partners_id_seq,kopra.audit_logs_id_seq TO kopra_test_3a33_20261225_master_create_owner;
-GRANT EXECUTE ON FUNCTION kopra.check_actor(bigint,text[]),kopra.validate_partner_identity(text,text,text,text,bigint),kopra.create_partner(bigint,text,text,bigint,text,text,bigint),kopra.log_event(bigint,text,text,jsonb),kopra.record_request(bigint,uuid,text,text,jsonb) TO kopra_test_3a33_20261225_master_create_owner;
+SELECT current_database() AS candidate_db,current_database()||'_master_create' AS mc,current_database()||'_master_create_owner' AS mc_owner,current_database()||'_master_read' AS mr,current_database()||'_api' AS report_role,current_database()||'_auth' AS auth_role \gset
+CREATE ROLE :"mc_owner" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE :"mc" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+GRANT CONNECT ON DATABASE :"candidate_db" TO :"mc";
+ALTER ROLE :"mc" IN DATABASE :"candidate_db" SET default_transaction_read_only=on;
+GRANT USAGE ON SCHEMA kopra TO :"mc",:"mc_owner";
+GRANT CREATE ON SCHEMA kopra TO :"mc_owner";
+GRANT SELECT(id,active,role_code) ON kopra.users TO :"mc_owner";
+GRANT SELECT(id,code,name,kind,village_id,active,credit_limit,created_at),INSERT(code,name,kind,village_id,phone,bank_account,credit_limit) ON kopra.partners TO :"mc_owner";
+GRANT INSERT(actor_id,action,reference,detail) ON kopra.audit_logs TO :"mc_owner";
+GRANT SELECT(actor_id,request_id,action,payload_hash,result),INSERT(actor_id,request_id,action,payload_hash,result) ON kopra.idempotency_keys TO :"mc_owner";
+GRANT USAGE ON SEQUENCE kopra.partner_petani_seq,kopra.partner_pengumpul_seq,kopra.partner_pembeli_seq,kopra.partners_id_seq,kopra.audit_logs_id_seq TO :"mc_owner";
+GRANT EXECUTE ON FUNCTION kopra.check_actor(bigint,text[]),kopra.validate_partner_identity(text,text,text,text,bigint),kopra.create_partner(bigint,text,text,bigint,text,text,bigint),kopra.log_event(bigint,text,text,jsonb),kopra.record_request(bigint,uuid,text,text,jsonb) TO :"mc_owner";
 CREATE FUNCTION kopra.master_create_partner(p_actor bigint,p_key uuid,p_kind text,p_name text,p_village bigint,p_phone text,p_bank text,p_credit bigint)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE v_id bigint; v_hash text; v_old_hash text; v_action text; v_result jsonb;
@@ -50,9 +51,9 @@ BEGIN
  RETURN jsonb_build_object('replayed',false,'data',v_result);
 END $$;
 REVOKE ALL ON FUNCTION kopra.master_create_partner(bigint,uuid,text,text,bigint,text,text,bigint) FROM PUBLIC;
-ALTER FUNCTION kopra.master_create_partner(bigint,uuid,text,text,bigint,text,text,bigint) OWNER TO kopra_test_3a33_20261225_master_create_owner;
-REVOKE CREATE ON SCHEMA kopra FROM kopra_test_3a33_20261225_master_create_owner;
-GRANT EXECUTE ON FUNCTION kopra.master_create_partner(bigint,uuid,text,text,bigint,text,text,bigint) TO kopra_test_3a33_20261225_master_create;
+ALTER FUNCTION kopra.master_create_partner(bigint,uuid,text,text,bigint,text,text,bigint) OWNER TO :"mc_owner";
+REVOKE CREATE ON SCHEMA kopra FROM :"mc_owner";
+GRANT EXECUTE ON FUNCTION kopra.master_create_partner(bigint,uuid,text,text,bigint,text,text,bigint) TO :"mc";
 CREATE VIEW kopra.v_master_create_security AS
 SELECT (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) AS migrations,
  current_user=current_database()||'_master_create'
@@ -67,18 +68,18 @@ SELECT (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) AS mig
  AND EXISTS(SELECT FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.oid='kopra.master_create_partner(bigint,uuid,text,text,bigint,text,text,bigint)'::regprocedure AND p.prosecdef AND r.rolname=current_database()||'_master_create_owner' AND NOT(r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolinherit OR r.rolreplication OR r.rolbypassrls) AND NOT EXISTS(SELECT FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid) AND EXISTS(SELECT FROM unnest(p.proconfig) a WHERE replace(a,' ','')='search_path=pg_catalog,pg_temp') AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
  AS passed;
 REVOKE ALL ON kopra.v_master_create_security FROM PUBLIC;
-GRANT SELECT ON kopra.v_master_create_security TO kopra_test_3a33_20261225_master_create;
+GRANT SELECT ON kopra.v_master_create_security TO :"mc";
 INSERT INTO kopra.migrations(version,name) VALUES(9,'candidate restricted partner create gateway');
-SET LOCAL ROLE kopra_test_3a33_20261225_master_create;
+SET LOCAL ROLE :"mc";
 DO $$ BEGIN IF (SELECT passed FROM kopra.v_master_create_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Create ACL failed'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a33_20261225_master_read;
+SET LOCAL ROLE :"mr";
 DO $$ BEGIN IF (SELECT passed FROM kopra.v_master_read_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Read ACL regression'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a33_20261225_api;
+SET LOCAL ROLE :"report_role";
 DO $$ BEGIN IF (SELECT count(*) FROM kopra.v_backend_security)<>11 OR EXISTS(SELECT FROM kopra.v_backend_security WHERE passed IS DISTINCT FROM true) OR (SELECT count(*) FROM kopra.v_reconciliation)<>9 OR EXISTS(SELECT FROM kopra.v_reconciliation WHERE difference IS DISTINCT FROM 0) THEN RAISE EXCEPTION 'Report regression'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a33_20261225_auth;
+SET LOCAL ROLE :"auth_role";
 DO $$ BEGIN IF (SELECT passed FROM kopra.v_auth_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Auth regression'; END IF; END $$;
 RESET ROLE;
 COMMIT;
