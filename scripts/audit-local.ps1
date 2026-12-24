@@ -1,7 +1,7 @@
 [CmdletBinding()]
-param([switch]$Configure,[switch]$VerifyOwner,[string]$Resume)
+param([switch]$Configure,[switch]$VerifyOwner,[switch]$VerifyRbac,[switch]$VerifyAll,[string]$Resume)
 $ErrorActionPreference='Stop'
-if(@(@($Configure.IsPresent,$VerifyOwner.IsPresent,[bool]$Resume) | Where-Object {$_}).Count -gt 1){throw 'Choose one operation.'}
+if(@(@($Configure.IsPresent,$VerifyOwner.IsPresent,$VerifyRbac.IsPresent,$VerifyAll.IsPresent,[bool]$Resume) | Where-Object {$_}).Count -gt 1){throw 'Choose one operation.'}
 $Root=Split-Path -Parent $PSScriptRoot
 $Node=(Get-Command node -ErrorAction Stop).Source
 $Dir=Join-Path $env:LOCALAPPDATA 'KOPRA-Audit-5434'
@@ -103,6 +103,37 @@ if($Configure -or $Resume){
     return
 }
 $v=Load-Vault
+if($VerifyAll){
+    if(-not(Get-NetTCPConnection -LocalPort 3091 -State Listen -ErrorAction SilentlyContinue)){
+        Write-Host 'Starting isolated backend in a separate PowerShell window...' -ForegroundColor Cyan
+        Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WorkingDirectory $Root -ArgumentList @('-NoProfile','-NoExit','-ExecutionPolicy','Bypass','-File',('"' + $PSCommandPath + '"'))
+    }
+    $ready=$false
+    for($i=0;$i -lt 30;$i++){
+        try{
+            $h=Invoke-RestMethod 'http://127.0.0.1:3091/api/v1/health' -TimeoutSec 3
+        }catch{$h=$null}
+        if($h -and $h.status -eq 'ready'){
+            if($h.database.database -ne 'kopra_test_audit_20261224' -or $h.database.port -ne 5434 -or $h.database.readOnly -ne $true -or $h.stage -ne '2B.3A'){throw 'Wrong backend target. No account tests run.'}
+            $ready=$true
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+    if(-not $ready){throw 'Audit backend did not become ready. See the separate backend window.'}
+    & $PSCommandPath -VerifyOwner
+    & $PSCommandPath -VerifyRbac
+    Write-Host 'PASS: complete local Owner and role audit.' -ForegroundColor Green
+    return
+}
+if($VerifyRbac){
+    try{
+        $env:KOPRA_AUDIT_ADMIN_PASSWORD=Reveal $v.Admin
+        & $Node (Join-Path $Root 'backend\src\verify-audit-rbac.js')
+        if($LASTEXITCODE -ne 0){throw 'RBAC audit failed. See diagnostics above.'}
+    }finally{Remove-Item Env:KOPRA_AUDIT_ADMIN_PASSWORD -ErrorAction SilentlyContinue}
+    return
+}
 if($VerifyOwner){
     $base='http://127.0.0.1:3091/api/v1'
     $headers=$null;$login=$null;$body=$null
