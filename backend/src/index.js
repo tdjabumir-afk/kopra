@@ -30,7 +30,7 @@ try {
   const state=await checkDatabase(pool,config);
   console.log('PASS: koneksi database, migrasi 1-6, 11 hak akses, dan 9 rekonsiliasi KOPRA.');
   console.log(JSON.stringify(state,null,2));
-  server=buildServer(pool,config,createAuth(username=>lookupUser(authPool,username)));
+  server=buildServer(pool,config,createAuth(username=>lookupUser(authPool,username),{allowTestPassword:config.db.database==='kopra_test_20261223'&&config.db.port===5433}));
   const ready=once(server,'listening');
   server.listen(config.http.port,config.http.host);
   await ready;

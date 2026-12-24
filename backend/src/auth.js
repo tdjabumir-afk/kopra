@@ -8,14 +8,16 @@ const finance=new Set(['OWNER','ADMIN','AKUNTAN']);
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const err=(status,code)=>Object.assign(Error(code),{status,code});
 const dummy='scrypt-v1$'+'00'.repeat(16)+'$'+'00'.repeat(32);
-export async function hashPassword(password){
-  if(typeof password!=='string'||password.length<12||Buffer.byteLength(password)>256)throw err(400,'INVALID_PASSWORD');
+export async function hashPassword(password,{allowTestPassword=false}={}){
+  const test=allowTestPassword&&typeof password==='string'&&/^[A-Za-z]{3}$/.test(password);
+  if(typeof password!=='string'||(!test&&password.length<12)||Buffer.byteLength(password)>256)throw err(400,'INVALID_PASSWORD');
   const salt=randomBytes(16),key=await scrypt(password,salt,32,opts);
-  return 'scrypt-v1$'+salt.toString('hex')+'$'+key.toString('hex');
+  return (test?'scrypt-test-v1$':'scrypt-v1$')+salt.toString('hex')+'$'+key.toString('hex');
 }
-export async function verifyPassword(password,hash){
+export async function verifyPassword(password,hash,{allowTestPassword=false}={}){
   if(typeof password!=='string'||Buffer.byteLength(password)>256)return false;
-  const valid=typeof hash==='string'&&/^scrypt-v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(hash);
+  const valid=typeof hash==='string'&&(/^scrypt-v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(hash)||
+    (allowTestPassword&&/^[A-Za-z]{3}$/.test(password)&&/^scrypt-test-v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(hash)));
   const [,salt,key]=(valid?hash:dummy).split('$');
   const found=await scrypt(password,Buffer.from(salt,'hex'),32,opts);
   return timingSafeEqual(found,Buffer.from(key,'hex'))&&valid;
@@ -34,7 +36,7 @@ export async function checkAuthDatabase(pool,config){
 }
 export const lookupUser=(pool,username)=>readTransaction(pool,async c=>(await c.query('SELECT id,username,name,role_code,active,password_hash FROM kopra.auth_lookup($1)',[username])).rows[0]);
 const publicUser=u=>({id:String(u.id),username:u.username,name:u.name,role:u.role_code,permissions:finance.has(u.role_code)?['reports:read']:[]});
-export function createAuth(lookup,{now=Date.now}={}){
+export function createAuth(lookup,{now=Date.now,allowTestPassword=false}={}){
   const sessions=new Map();
   let attempts=[],inflight=0;
   const purge=()=>{const t=now();for(const [k,v] of sessions)if(v.expires<=t||v.idle<=t)sessions.delete(k);};
@@ -47,7 +49,7 @@ export function createAuth(lookup,{now=Date.now}={}){
       attempts.push(now());inflight++;
       try{
         const u=await lookup(body.username);
-        const correct=await verifyPassword(body.password,u?.password_hash);
+        const correct=await verifyPassword(body.password,u?.password_hash,{allowTestPassword});
         if(!correct||u.active!==true||!roles.has(u.role_code))throw err(401,'INVALID_CREDENTIALS');
         purge();if(sessions.size>=128)throw err(429,'SESSION_LIMIT');
         const token=randomBytes(32).toString('hex'),expires=now()+8*60*60*1000;

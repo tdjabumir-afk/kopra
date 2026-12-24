@@ -49,3 +49,17 @@ test('role auth harus berbeda dari password DB API',()=>{
  assert.throws(()=>authConfig(c,{KOPRA_AUTH_DB_PASSWORD:'api'}));
  assert.equal(authConfig(c,{KOPRA_AUTH_DB_PASSWORD:'different'}).authDb.user,'kopra_test_20261223_auth');
 });
+test('Password 3 huruf hanya untuk mode sandbox eksplisit; hash ditandai dan default menolak',async()=>{
+ const pin='abc';
+ await assert.rejects(hashPassword(pin));
+ await assert.rejects(hashPassword('a12',{allowTestPassword:true}));
+ const marked=await hashPassword(pin,{allowTestPassword:true});
+ assert.match(marked,/^scrypt-test-v1\$/);
+ assert.equal(await verifyPassword(pin,marked),false);
+ assert.equal(await verifyPassword(pin,marked,{allowTestPassword:true}),true);
+ assert.equal(await verifyPassword('abd',marked,{allowTestPassword:true}),false);
+ const user={...owner,password_hash:marked};
+ await assert.rejects(createAuth(async()=>user).login({username:'owner',password:pin}),{status:401});
+ const auth=createAuth(async()=>user,{allowTestPassword:true});
+ assert.equal((await auth.login({username:'owner',password:pin})).user.role,'OWNER');
+});

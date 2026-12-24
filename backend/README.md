@@ -23,7 +23,11 @@ Jika tabel users masih benar-benar kosong, setelah dependency terpasang,
 jalankan secara eksplisit `scripts/bootstrap-owner.ps1` di terminal terpisah.
 Membuat hanya username owner, role OWNER, satu audit log; abort jika tabel
 sudah memiliki akun. Tidak mengubah akun lama atau catatan finansial.
-Password owner >=12 karakter dan bukan password database. Jangan memakai
+Untuk pengujian lokal read-only, gunakan opsi eksplisit `-TestPassword3` pada
+scripts/bootstrap-owner.ps1. Password tepat tiga huruf akan ditandai
+sebagai hash uji, hanya diterima oleh sandbox kopra_test_20261223 port 5433
+pada tahap 2B.3A. Jangan gunakan akun ini untuk transaksi atau produksi.
+Password owner normal >=12 karakter dan bukan password database. Jangan memakai
 password yang sama dengan role API/AUTH. Tidak ada akun default otomatis.
 Setelah server aktif, jalankan `scripts/verify-auth.ps1`: login owner, me,
 laporan stok, logout, token lama 401. Tidak mencetak token atau data bisnis.
