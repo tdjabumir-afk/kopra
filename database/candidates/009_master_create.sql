@@ -15,7 +15,7 @@ END $$;
 -- Candidate business rule: identical normalized name/kind/village (including NULL), even inactive.
 -- No fuzzy matching, no merge or delete. Production rule awaits review.
 CREATE UNIQUE INDEX partner_candidate_identity_uq ON kopra.partners
- (lower(btrim(regexp_replace(name,'[[:space:]]+',' ','g'))),kind,coalesce(village_id,0));
+ (lower(btrim(regexp_replace(name,'[[:space:]]+',' ','g'))),kind,(coalesce(village_id,0)));
 CREATE ROLE kopra_test_3a33_20261225_master_create_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 CREATE ROLE kopra_test_3a33_20261225_master_create LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD NULL;
 GRANT CONNECT ON DATABASE kopra_test_3a33_20261225 TO kopra_test_3a33_20261225_master_create;
