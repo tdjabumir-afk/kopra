@@ -1,7 +1,7 @@
 [CmdletBinding()]
-param([switch]$Configure,[switch]$VerifyOwner)
+param([switch]$Configure,[switch]$VerifyOwner,[string]$Resume)
 $ErrorActionPreference='Stop'
-if($Configure -and $VerifyOwner){throw 'Choose one operation.'}
+if(@(@($Configure.IsPresent,$VerifyOwner.IsPresent,[bool]$Resume) | Where-Object {$_}).Count -gt 1){throw 'Choose one operation.'}
 $Root=Split-Path -Parent $PSScriptRoot
 $Node=(Get-Command node -ErrorAction Stop).Source
 $Dir=Join-Path $env:LOCALAPPDATA 'KOPRA-Audit-5434'
@@ -45,17 +45,43 @@ function Load-Vault{
 function Assert-PortFree{
     if(Get-NetTCPConnection -LocalPort 3091 -State Listen -ErrorAction SilentlyContinue){throw 'Port 3091 active. Stop only the KOPRA audit backend with Ctrl+C in its own terminal.'}
 }
-if($Configure){
+function Ensure-AuditDatabase{
+    if(Get-NetTCPConnection -LocalPort 5434 -State Listen -ErrorAction SilentlyContinue){return}
+    $data='D:\PROJECT\KOPRA-AUDIT-PG18'
+    $ctl='C:\Program Files\PostgreSQL\18\bin\pg_ctl.exe'
+    if(-not(Test-Path -LiteralPath "$data\PG_VERSION") -or (Get-Content -LiteralPath "$data\PG_VERSION" -Raw).Trim() -ne '18'){throw 'Expected audit cluster not found.'}
+    & $ctl -D $data status
+    if($LASTEXITCODE -ne 3){throw 'Audit cluster status unexpected; no restart attempted.'}
+    & $ctl -D $data -l "$data\server.log" -o "-p 5434 -h 127.0.0.1" -w start
+    if($LASTEXITCODE -ne 0){throw 'Audit PostgreSQL startup failed.'}
+    Write-Host 'PASS: isolated PostgreSQL restarted on port 5434.' -ForegroundColor Green
+}
+if($Configure -or $Resume){
     Assert-PortFree
+    Ensure-AuditDatabase
     $current=Read-Host 'Password postgres SAAT INI port 5434' -AsSecureString
-    $newAdmin=Read-Three 'Password postgres BARU'
-    $newOwner=Read-Three 'Password Owner BARU'
-    if((Reveal $newAdmin) -ceq (Reveal $newOwner)){throw 'Password postgres dan Owner harus berbeda.'}
-    $api=New-Three @((Reveal $newAdmin),(Reveal $newOwner))
-    $auth=New-Three @((Reveal $newAdmin),(Reveal $newOwner),(Reveal $api))
-    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
-    $pending=Join-Path $Dir ("pending-"+[guid]::NewGuid().ToString("N")+".xml")
-    [pscustomobject]@{Target=$Target;Admin=$newAdmin;Api=$api;Auth=$auth;Owner=$newOwner} | Export-Clixml -LiteralPath $pending
+    if($current.Length -eq 0){$current.Dispose();throw 'Password postgres saat ini tidak boleh kosong.'}
+    if($Resume){
+        if($Resume -cnotmatch '^pending-[a-f0-9]{32}\.xml$'){throw 'Invalid pending filename.'}
+        $pending=Join-Path $Dir $Resume
+        if(-not(Test-Path -LiteralPath $pending)){throw 'Pending encrypted credentials not found.'}
+        $saved=Import-Clixml -LiteralPath $pending
+        if($saved.Target -cne $Target){throw 'Pending credential target mismatch.'}
+        foreach($k in @('Admin','Api','Auth','Owner')){
+            if($saved.$k -isnot [Security.SecureString] -or (Reveal $saved.$k) -cnotmatch '^[a-z]{3}$'){throw 'Invalid pending credential.'}
+        }
+        $newAdmin=$saved.Admin;$newOwner=$saved.Owner;$api=$saved.Api;$auth=$saved.Auth
+        Write-Host 'PASS: encrypted pending credentials loaded.' -ForegroundColor Green
+    }else{
+        $newAdmin=Read-Three 'Password postgres BARU'
+        $newOwner=Read-Three 'Password Owner BARU'
+        if((Reveal $newAdmin) -ceq (Reveal $newOwner)){throw 'Password postgres dan Owner harus berbeda.'}
+        $api=New-Three @((Reveal $newAdmin),(Reveal $newOwner))
+        $auth=New-Three @((Reveal $newAdmin),(Reveal $newOwner),(Reveal $api))
+        New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+        $pending=Join-Path $Dir ("pending-"+[guid]::NewGuid().ToString("N")+".xml")
+        [pscustomobject]@{Target=$Target;Admin=$newAdmin;Api=$api;Auth=$auth;Owner=$newOwner} | Export-Clixml -LiteralPath $pending
+    }
     $keys=@('KOPRA_AUDIT_CURRENT_ADMIN','KOPRA_AUDIT_NEW_ADMIN','KOPRA_AUDIT_NEW_API','KOPRA_AUDIT_NEW_AUTH','KOPRA_AUDIT_NEW_OWNER')
     try{
         $env:KOPRA_AUDIT_CURRENT_ADMIN=Reveal $current
@@ -109,6 +135,7 @@ if($VerifyOwner){
     return
 }
 Assert-PortFree
+Ensure-AuditDatabase
 $keys=@('KOPRA_HTTP_HOST','KOPRA_HTTP_PORT','KOPRA_DB_HOST','KOPRA_DB_PORT','KOPRA_DB_NAME','KOPRA_DB_USER','KOPRA_DB_PASSWORD','KOPRA_AUTH_DB_PASSWORD','KOPRA_AUDIT_TEST_PASSWORD3')
 try{
     $env:KOPRA_HTTP_HOST='127.0.0.1'
