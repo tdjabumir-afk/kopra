@@ -32,7 +32,14 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 3A 🟠 Pelanggan dan pemasok
   - [x] ✅ 3A.1 Audit struktur master data — PASS 7/7 pada sandbox PostgreSQL 18 port 5434 (2026-12-25, checkout 6755b6c); semua anomali 0, rekonsiliasi 9/9, READ ONLY/ROLLBACK.
   - [x] ✅ 3A.2 Validasi identitas dan kode pelanggan — kandidat 007 PASS SQL/ACL/regresi keuangan/11 laporan dan concurrency 6/6 unik pada database kandidat terpisah port 5434 (2026-12-25, checkout c9dbbf1); PR #2 merged (5f67a20). Belum dipromosikan ke jalur migrasi normal/HTTP.
-  - [ ] 3A.3 Backend API master data
+  - [ ] 3A.3 🟠 Backend API master data
+    - [ ] 3A.3.1 🟠 Audit integrasi backend dengan migrasi 007 — source review dan mock HTTP/SQL 8/8; menunggu audit Windows 8/8.
+    - [ ] 3A.3.2 API daftar dan pencarian pelanggan
+    - [ ] 3A.3.3 API tambah pelanggan
+    - [ ] 3A.3.4 API edit pelanggan
+    - [ ] 3A.3.5 API aktif dan nonaktif pelanggan
+    - [ ] 3A.3.6 Validasi token, role dan anti-duplikasi
+    - [ ] 3A.3.7 Pengujian API dan regresi backend lama
   - [ ] 3A.4 Form tambah, edit dan pencarian
   - [ ] 3A.5 Integrasi informasi saldo piutang
   - [ ] 3A.6 Hak akses dan anti-duplikasi
@@ -192,3 +199,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 3A.2 | Draft PR #2 head c9dbbf1: kandidat migrasi 007, SQL 8 kelompok, 6 koneksi concurrency, launcher DPAPI untuk database baru kopra_test_3a2_20261225; static source 11/11 dan Node syntax PASS, file GitHub terverifikasi. Runtime PostgreSQL/PowerShell belum tersedia di lingkungan review; menunggu bukti operator. Existing audit 1–6, backend aktif, ARUshop tidak diubah. | 🟠 |
 
 | 2026-12-25 | 3A.2 | Screenshot operator Windows checkout c9dbbf1 (HEAD dan origin feature/kopra-3a2-partner-identity): final launcher PASS SQL/ACL/finance regression, 11 view laporan, rekonsiliasi 9/9 nol, 6/6 concurrent partner requests menghasilkan 6 kode berbeda, semua fixture rollback, user_count_after_rollback=0. PR #2 merged ke main (5f67a20); perubahan hanya 5 file kandidat baru, bukan migrasi normal/backend aktif. Tidak ada GitHub Actions runs pada head tersebut; bukti runtime lokal operator. Produksi dan write HTTP belum diuji. | ✅ (kandidat) |
+
+| 2026-12-25 | 3A.3.1 | Review source backend, 007 dan idempotency; Node syntax PASS dan harness aktual handler/mock SQL 8/8 PASS: legacy version 6/11 laporan, version 7 ditolak health/report 503. Audit runner read-only dan kontrak design tersedia (f18cc5d/d702b46/27014b4); file GitHub terverifikasi. Menunggu runtime Windows 8/8 (existing login nyata API/AUTH; candidate session identity simulasi role tanpa password, bukan login nyata). Tidak ada perubahan executable backend lama, skema, role, password, data, atau ARUshop. | 🟠 |
