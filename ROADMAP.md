@@ -23,8 +23,8 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [x] ✅ 2B.2 Fungsi transaksi dan buku besar — smoke, rekonsiliasi 9/9 dan replay SQL sandbox audit lulus; API transaksi tulis belum aktif
 - [x] ✅ 2B.3A Autentikasi dan keamanan transaksi — PASS untuk ruang lingkup sandbox read-only: replay SQL port 5434, HTTP 11/11 port 3091, proteksi 401/400/405, login Owner nyata pada port 3090 sebelumnya. Akses write, audit instance lama port 5433, hak akses aplikasi lengkap dan batas sesi bukan dinyatakan lulus.
 - [x] ✅ 2B.3B Login Owner — PASS 2026-12-24 (6caa56f)
-- [ ] 2B.3C 🟠 Hak akses (fokus berikutnya) — ACL API/AUTH database sandbox audit lulus; konfigurasi kredensial lokal DPAPI berhasil; cakupan role aplikasi belum seluruhnya diverifikasi
-- [ ] 2B.3D Token dan sesi — login/logout nyata dan unit test kedaluwarsa/revokasi lulus; audit batas sesi masih diperlukan
+- [x] ✅ 2B.3C Hak akses — RBAC 6/6 pada HTTP dan PostgreSQL audit: OWNER/ADMIN/AKUNTAN laporan 200, KASIR/TIMBANG/GUDANG laporan 403; test accounts disabled, audit trail retained.
+- [ ] 2B.3D 🟠 Token dan sesi (fokus sekarang) — login/logout nyata, invalid credentials 401, revokasi ketika akun dinonaktifkan dan token lama 401 lulus; audit batas sesi masih diperlukan.
 - [ ] 2B.4 Audit keamanan API — proteksi HTTP 401/400/405 dan 11 laporan read-only lulus di sandbox; audit final belum selesai
 - [ ] 2B.5 Finalisasi backend GitHub
 
@@ -168,3 +168,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 
 | 2026-12-24 | 2B.3C (persiapan) | Commit f5b3ebe: screenshot operator menunjukkan isolated PostgreSQL 5434 restart, SCRAM dan role terbatas tervalidasi, login postgres/API/AUTH PASS dengan konfigurasi baru, hash Owner test PASS, penyimpanan DPAPI lokal PASS. Password tiga huruf khusus sandbox; HTTP setelah rotasi belum diuji. | ✅ (konfigurasi saja) |
 | 2026-12-24 | 2B.3C (persiapan) | Startup menggunakan DPAPI setelah perubahan password tiga huruf: security 11/11, rekonsiliasi 9/9, migrasi 1–6, HTTP 11/11 dan proteksi 401/400/405 PASS pada port 3091. Terminal kembali ke prompt; liveness dan Owner/RBAC end-to-end masih akan diverifikasi. | ✅ (startup) |
+
+| 2026-12-24 | 2B.3B–2B.3D | Commit 1c3e70e: VerifyAll PASS Owner dan 11 laporan, role 6/6, anon/wrong credentials 401, 200/403 sesuai role, logout/revocation 401 termasuk akun dinonaktifkan; semua akun simulasi nonaktif dan audit trail tersimpan. Sandbox port 5434/3091. | ✅ (RBAC; batas sesi masih tertunda) |
