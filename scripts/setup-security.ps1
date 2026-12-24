@@ -25,6 +25,6 @@ if ($versions -ne '1,2,3,4,5,6') {
  & $Psql @Common -f (Join-Path $Root "database\migrations\005_read_only_reports.sql")
  if ($LASTEXITCODE -ne 0) { throw 'Migrasi 005 gagal.' }
 }
-& $Psql @Common -f $Test -c 'SET password_encryption = ''scram-sha-256''' -c "\password $Role"
+& $Psql @Common -f $Test -c 'BEGIN READ WRITE' -c 'SET LOCAL password_encryption = ''scram-sha-256''' -c "\password $Role" -c 'COMMIT'
 if ($LASTEXITCODE -ne 0) { throw 'Setup keamanan belum selesai. Periksa error; akun API belum tentu siap.' }
 Write-Host 'PASS: setup dan audit keamanan KOPRA. Jalankan start-backend.ps1 dengan password API BARU.' -ForegroundColor Green
