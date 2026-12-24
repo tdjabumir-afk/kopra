@@ -26,7 +26,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [x] ✅ 2B.3C Hak akses — RBAC 6/6 pada HTTP dan PostgreSQL audit: OWNER/ADMIN/AKUNTAN laporan 200, KASIR/TIMBANG/GUDANG laporan 403; test accounts disabled, audit trail retained.
 - [x] ✅ 2B.3D Token dan sesi — 23/23 npm test PASS termasuk idle 30 menit, absolut 8 jam, 10 login/menit, 2 login serentak, 128 sesi, token restart; integrasi logout, deactivation dan 401 juga lulus.
 - [x] ✅ 2B.4 Audit keamanan API — lulus ruang lingkup read-only sandbox: SQL ACL, 11 view, 9 rekonsiliasi, HTTP 401/400/403/405, 11 laporan, RBAC 6/6, 23 unit/integration tests. Audit produksi/TLS/API tulis/regresi ARUshop tidak dinyatakan lulus.
-- [ ] 2B.5 🟠 Finalisasi backend GitHub — PR #1 sudah di-merge ke main (f413055); menunggu npm test dan verifikasi audit lokal setelah pull main.
+- [x] ✅ 2B.5 Finalisasi backend GitHub — PR #1 merged ke main (f413055); uji ulang operator 2026-12-25: npm test 23/23 dan VerifyAll PASS untuk sandbox read-only (5434/3091).
 
 ## Tahap 3 — Master data
 - [ ] 3A Pelanggan dan pemasok
@@ -174,3 +174,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 2B.3D, 2B.4 | Screenshot operator: npm test 23/23 PASS, 0 gagal/skip/cancel, durasi 7,825 s; batas sesi/login, invalidasi restart, proteksi API, ACL konfigurasi dan laporan. Bukti SQL dan RBAC sebelumnya mendukung audit tahap read-only sandbox. | ✅ |
 
 | 2026-12-25 | 2B.5 | PR #1 ditinjau dan merged ke main (f413055). Dua skrip konfigurasi sandbox lama diperbaiki dengan transaksi READ WRITE eksplisit; belum dieksekusi ulang pada port 5433. Tidak ada GitHub Actions run pada head cf20692. Menunggu uji ulang lokal main dengan npm test dan VerifyAll pada sandbox 5434/3091. | 🟠 |
+
+| 2026-12-25 | 2B.5 | Screenshot operator setelah instruksi pull main: npm test 23/23 PASS, 0 gagal/skip/cancel, 7,782 s; VerifyAll PASS: Owner, 11/11 laporan, logout/revocation 401, RBAC 6/6 (200/403 sesuai role), akun simulasi nonaktif, audit trail tersimpan, target database audit 5434 read-only dengan migrasi 1–6. SHA checkout tidak tampak pada screenshot; merge f413055 terverifikasi di GitHub. Tidak mencakup API tulis, produksi atau regresi ARUshop. | ✅ |
