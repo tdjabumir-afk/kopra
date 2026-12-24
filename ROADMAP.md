@@ -34,7 +34,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
   - [x] ✅ 3A.2 Validasi identitas dan kode pelanggan — kandidat 007 PASS SQL/ACL/regresi keuangan/11 laporan dan concurrency 6/6 unik pada database kandidat terpisah port 5434 (2026-12-25, checkout c9dbbf1); PR #2 merged (5f67a20). Belum dipromosikan ke jalur migrasi normal/HTTP.
   - [ ] 3A.3 🟠 Backend API master data
     - [x] ✅ 3A.3.1 Audit integrasi backend dengan migrasi 007 — PASS 8/8 READ ONLY pada checkout b1f9a40 (2026-12-25), API/AUTH existing login nyata, 11 laporan, ACL 11/11, rekonsiliasi 9/9, kandidat simulated ACL dan penolakan versi 007/HTTP 503 sesuai desain.
-    - [ ] 3A.3.2 API daftar dan pencarian pelanggan — 🟠 kandidat PR #3, unit mock SQL/HTTP 9/9 PASS; menunggu verifikasi PostgreSQL Windows 9/9 (belum merge).
+    - [x] ✅ 3A.3.2 API daftar dan pencarian pelanggan — kandidat PASS Windows 9/9 pada 6b1aa41 (2026-12-25), PR #3 merged; role master read terpisah, OWNER/ADMIN, legacy backend tetap, produksi belum aktif.
     - [ ] 3A.3.3 API tambah pelanggan
     - [ ] 3A.3.4 API edit pelanggan
     - [ ] 3A.3.5 API aktif dan nonaktif pelanggan
@@ -204,3 +204,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 
 | 2026-12-25 | 3A.3.1 | Screenshot operator Windows checkout b1f9a40 (HEAD main, origin/main): PASS 8/8 integration audit READ ONLY. Dua database audit port 5434, existing migrasi 1–6, kandidat 1–7; password role kandidat NULL dan empat fungsi invoker bukan PUBLIC, login API/AUTH existing langsung dan ACL 11/11, rekonsiliasi 9/9, 11 HTTP report dan 401/400/405 PASS. Candidate role melalui simulasi session authorization, tanpa aktivasi password; hak master/sequence/fungsi ditolak, legacy startup KOPRA_MIGRATIONS_MISMATCH dan HTTP 503 sesuai fail-closed. Tidak mengaktifkan API master, promosi 007, role tulis, atau produksi. | ✅ (audit) |
 | 2026-12-25 | 3A.3.2 | Kandidat branch feature/kopra-3a32-master-read (6b1aa41), draft PR #3; gateway baca OWNER/ADMIN, role master read terpisah, database kandidat baru 1–8 pada port 5434. Unit mock SQL/HTTP 9/9 PASS; syntax verifier PASS. File GitHub 7/7 cocok. Menunggu regresi backend dan verifikasi PostgreSQL/HTTP nyata 9/9 lewat test-master-read-3a32.ps1. Migrasi reguler, backend 3091 dan database sebelumnya tidak diubah. | 🟠 |
+
+| 2026-12-25 | 3A.3.2 | Screenshot operator Windows checkout 6b1aa41 (HEAD dan origin feature): PASS 9/9 kandidat 008, actual role master-read/auth login, OWNER/ADMIN allowed; anonymous 401, empat role lain 403; literal search/filter/pagination/detail, direct table/write/sequence denied, logout dan disabled revocation, ACL laporan 11/11 dan rekonsiliasi 9/9 tetap. Seluruh user/partner sintetis inactive, password sementara dicabut, tidak ada penghapusan. PR #3 merged ke main (5f8b582); bukti runtime operator, bukan GitHub CI. Migrasi normal/backend lama tidak berubah; produksi belum aktif. | ✅ (kandidat) |
