@@ -108,7 +108,7 @@ export function buildEditServer(pool,cfg,auth,{onDiagnostic=()=>{}}={}){
    if(!['OWNER','ADMIN'].includes(actor.role))return reject(403,'FORBIDDEN');
    if(!validId(actor.id))return reject(401,'UNAUTHORIZED');
    if(req.method==='GET'){
-    const data=await getProfile(pool,cfg,actor.id);
+    const data=await getProfile(pool,cfg,actor.id,id);
     return data?send(200,{ok:true,data}):reject(404,'NOT_FOUND');
    }
    const p=parseEdit(await body(req),req.headers['idempotency-key']);
