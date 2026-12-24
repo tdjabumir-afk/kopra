@@ -18,3 +18,30 @@ test('rollback on gate failure or stale conflict',async()=>{for(const p of [pool
 async function http(opts,fn){const p=pool(opts),auth={async session(h){if(!h)throw Object.assign(Error(),{status:401});return {id:'3',role:h==='Bearer owner'?'OWNER':h==='Bearer admin'?'ADMIN':'KASIR'}}};const s=buildEditServer(p,cfg,auth);await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));try{await fn(async({method='PATCH',token='owner',body=input,k=key,path='/partners/'+id}={})=>{const h={'Content-Type':'application/json','Idempotency-Key':k};if(token)h.Authorization='Bearer '+token;const r=await fetch('http://127.0.0.1:'+s.address().port+'/api/v1'+path,{method,headers:h,body:method==='PATCH'?JSON.stringify(body):undefined});return {status:r.status,data:await r.json()}})}finally{await new Promise(resolve=>s.close(resolve))}}
 test('HTTP role checks, GET snapshot and PATCH only',async()=>http({},async rq=>{assert.equal((await rq()).status,200);assert.equal((await rq({token:'admin'})).status,200);assert.equal((await rq({method:'GET'})).status,200);assert.equal((await rq({token:null})).status,401);assert.equal((await rq({token:'cashier'})).status,403);assert.equal((await rq({method:'DELETE'})).status,405);assert.equal((await rq({path:'/reports'})).status,404);assert.equal((await rq({k:'invalid'})).status,400)}));
 test('HTTP conflict, missing, credit/FK and unexpected errors sanitized',async()=>{for(const [opts,status] of [[{replay:true},200],[{fail:'23505'},409],[{fail:'40001'},409],[{fail:'55000'},409],[{fail:'P0002'},404],[{fail:'23514'},400],[{fail:'23503'},400],[{fail:'XX000'},503]])await http(opts,async rq=>{const r=await rq();assert.equal(r.status,status);assert.ok(!JSON.stringify(r.data).includes('hidden SQL state'))})});
+
+import {createAuth,hashPassword} from '../src/auth.js';
+test('real auth login with synthetic credentials and subsequent authenticated snapshot',async()=>{
+ const username='test_me_01abcdef2345_owner',password='a'.repeat(48),hash=await hashPassword(password);
+ const auth=createAuth(async name=>name===username?{id:'3',username,name:'Synthetic',role_code:'OWNER',active:true,password_hash:hash}:undefined);
+ const s=buildEditServer(pool(),cfg,auth);await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+ try{
+  const base='http://127.0.0.1:'+s.address().port+'/api/v1';
+  const login=await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
+  assert.equal(login.status,200);
+  const data=await login.json();
+  const r=await fetch(base+'/partners/'+id,{headers:{Authorization:'Bearer '+data.token}});
+  assert.equal(r.status,200);
+  assert.equal((await r.json()).data.version,'2');
+ }finally{await new Promise(resolve=>s.close(resolve))}
+});
+
+test('diagnostic callback exposes only fixed route, status, SQLSTATE',async()=>{
+ const seen=[];const auth={async session(){return {id:'3',role:'OWNER'}}};
+ const s=buildEditServer(pool({fail:'40001'}),cfg,auth,{onDiagnostic:d=>seen.push(d)});
+ await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+ try{
+  const r=await fetch('http://127.0.0.1:'+s.address().port+'/api/v1/partners/'+id,{method:'PATCH',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(input)});
+  assert.equal(r.status,409);assert.deepEqual(seen,[{endpoint:'PROFILE_PATCH',status:409,code:'40001'}]);
+  assert.ok(!JSON.stringify(seen).includes(id));
+ }finally{await new Promise(resolve=>s.close(resolve))}
+});
