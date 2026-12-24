@@ -36,7 +36,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
     - [x] ✅ 3A.3.1 Audit integrasi backend dengan migrasi 007 — PASS 8/8 READ ONLY pada checkout b1f9a40 (2026-12-25), API/AUTH existing login nyata, 11 laporan, ACL 11/11, rekonsiliasi 9/9, kandidat simulated ACL dan penolakan versi 007/HTTP 503 sesuai desain.
     - [x] ✅ 3A.3.2 API daftar dan pencarian pelanggan — kandidat PASS Windows 9/9 pada 6b1aa41 (2026-12-25), PR #3 merged; role master read terpisah, OWNER/ADMIN, legacy backend tetap, produksi belum aktif.
     - [x] ✅ 3A.3.3 API tambah pelanggan — kandidat PASS Windows 10/10 pada aa986ce (2026-12-25), PR #4 merged; kode otomatis, idempotensi, audit atomik, role terpisah; produksi belum aktif.
-    - [ ] 3A.3.4 API edit pelanggan — 🟠 kandidat PR #5, unit mock SQL/HTTP 8/8 PASS; menunggu Windows SQL/HTTP 10/10 (belum merge).
+    - [ ] 3A.3.4 API edit pelanggan — 🟠 kandidat PR #5; Windows migrasi 010 dan grup 1/10 PASS, HTTP 400 belum terisolasi; diagnostik 3a1bcd2 unit 10/10 PASS, menunggu -Resume (belum merge).
     - [ ] 3A.3.5 API aktif dan nonaktif pelanggan
     - [ ] 3A.3.6 Validasi token, role dan anti-duplikasi
     - [ ] 3A.3.7 Pengujian API dan regresi backend lama
@@ -212,3 +212,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 3A.3.3 | Log operator Windows checkout aa986ce (HEAD dan origin feature): PASS 10/10 migrasi 1–9, actual create/read/auth login, RBAC, kode 3 kategori, bigint exact, 10 invalid, replay 201/200 dan conflict 409, race 201/200 dan 201/409, 7 rows/audit/idempotency records masing-masing, SQL/read ACL, revoke, laporan 11/11, reconciliation 9/9, semua user/partner sintetis inactive dan password sementara dicabut, audit retained. PR #4 merged ke main b5ca85d; bukti runtime operator (bukan GitHub CI). Migrasi reguler dan executable backend lama tidak berubah, produksi belum aktif. | ✅ (kandidat) |
 
 | 2026-12-25 | 3A.3.4 | Kandidat draft PR #5 (6ac5a11), database terpisah 1–10 port 5434; role edit terpisah, PATCH parsial OWNER/ADMIN, version conflict, idempotency, immutable identity, kontak masked, credit exposure, unique candidate 009. Unit mock 8/8 PASS, syntax runner PASS; file GitHub 9/9 cocok. Menunggu runtime PostgreSQL Windows 10/10 termasuk race, HTTP pending exposure dan SQL disbursed exposure rollback, gateway create/read, ACL laporan 11/11, rekonsiliasi 9/9 dan cleanup. Migrasi reguler/executable legacy/read/create tidak berubah. | 🟠 |
+
+| 2026-12-25 | 3A.3.4 | Screenshot checkout 6ac5a11: migrasi 010 COMMIT dan grup 1/10 actual role connections PASS; STOP HTTP expected 200 got 400 (endpoint tidak diketahui). Diagnostik branch 3a1bcd2 menambah probe SQL snapshot, phase/role, endpoint dan status/code aman serta explicit cleanup, real synthetic auth regression dan minimization test. Unit 10/10 PASS; menunggu -Resume, root cause belum dikonfirmasi. Tidak ada perubahan SQL/migrasi/password lama. | 🟠 |
