@@ -24,9 +24,9 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [x] ✅ 2B.3A Autentikasi dan keamanan transaksi — PASS untuk ruang lingkup sandbox read-only: replay SQL port 5434, HTTP 11/11 port 3091, proteksi 401/400/405, login Owner nyata pada port 3090 sebelumnya. Akses write, audit instance lama port 5433, hak akses aplikasi lengkap dan batas sesi bukan dinyatakan lulus.
 - [x] ✅ 2B.3B Login Owner — PASS 2026-12-24 (6caa56f)
 - [x] ✅ 2B.3C Hak akses — RBAC 6/6 pada HTTP dan PostgreSQL audit: OWNER/ADMIN/AKUNTAN laporan 200, KASIR/TIMBANG/GUDANG laporan 403; test accounts disabled, audit trail retained.
-- [ ] 2B.3D 🟠 Token dan sesi (fokus sekarang) — login/logout nyata, invalid credentials 401, revokasi ketika akun dinonaktifkan dan token lama 401 lulus; audit batas sesi masih diperlukan.
-- [ ] 2B.4 Audit keamanan API — proteksi HTTP 401/400/405 dan 11 laporan read-only lulus di sandbox; audit final belum selesai
-- [ ] 2B.5 Finalisasi backend GitHub
+- [x] ✅ 2B.3D Token dan sesi — 23/23 npm test PASS termasuk idle 30 menit, absolut 8 jam, 10 login/menit, 2 login serentak, 128 sesi, token restart; integrasi logout, deactivation dan 401 juga lulus.
+- [x] ✅ 2B.4 Audit keamanan API — lulus ruang lingkup read-only sandbox: SQL ACL, 11 view, 9 rekonsiliasi, HTTP 401/400/403/405, 11 laporan, RBAC 6/6, 23 unit/integration tests. Audit produksi/TLS/API tulis/regresi ARUshop tidak dinyatakan lulus.
+- [ ] 2B.5 🟠 Finalisasi backend GitHub — review dan PR merge ke main, kemudian verifikasi ulang hasil merge.
 
 ## Tahap 3 — Master data
 - [ ] 3A Pelanggan dan pemasok
@@ -170,3 +170,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-24 | 2B.3C (persiapan) | Startup menggunakan DPAPI setelah perubahan password tiga huruf: security 11/11, rekonsiliasi 9/9, migrasi 1–6, HTTP 11/11 dan proteksi 401/400/405 PASS pada port 3091. Terminal kembali ke prompt; liveness dan Owner/RBAC end-to-end masih akan diverifikasi. | ✅ (startup) |
 
 | 2026-12-24 | 2B.3B–2B.3D | Commit 1c3e70e: VerifyAll PASS Owner dan 11 laporan, role 6/6, anon/wrong credentials 401, 200/403 sesuai role, logout/revocation 401 termasuk akun dinonaktifkan; semua akun simulasi nonaktif dan audit trail tersimpan. Sandbox port 5434/3091. | ✅ (RBAC; batas sesi masih tertunda) |
+
+| 2026-12-25 | 2B.3D, 2B.4 | Screenshot operator: npm test 23/23 PASS, 0 gagal/skip/cancel, durasi 7,825 s; batas sesi/login, invalidasi restart, proteksi API, ACL konfigurasi dan laporan. Bukti SQL dan RBAC sebelumnya mendukung audit tahap read-only sandbox. | ✅ |
