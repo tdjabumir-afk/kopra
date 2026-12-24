@@ -1,5 +1,18 @@
 # Backend KOPRA — Tahap 2B.3A (auth, transaksi bisnis read-only)
 
+## Sandbox audit Windows terisolasi (5434/3091)
+
+Untuk pengujian lokal terbaru gunakan cluster `D:\PROJECT\KOPRA-AUDIT-PG18`, PostgreSQL `127.0.0.1:5434`, database `kopra_test_audit_20261224` dan HTTP `127.0.0.1:3091`. Jangan gunakan launcher legacy untuk target ini; jangan mengubah cluster ARUshop pada port 5433.
+
+- Konfigurasi sekali (stop hanya backend audit 3091 terlebih dahulu): `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\audit-local.ps1 -Configure` dari root repo. Password postgres lama diperlukan. Pilih postgres dan Owner baru tiga huruf kecil yang berbeda; API/AUTH dibuat otomatis dan berbeda. Hanya untuk cluster audit lokal, **sangat lemah dan tidak boleh digunakan untuk produksi atau jaringan**. File DPAPI berada di `%LOCALAPPDATA%\KOPRA-Audit-5434\credentials.xml`, terikat akun Windows/komputer. Jangan commit atau bagikan file tersebut.
+- Mulai: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\audit-local.ps1`. Tidak perlu mengetik kredensial lagi. Jangan gunakan `start-audit.js` setelah konfigurasi DPAPI karena launcher tersebut merotasi password API/AUTH.
+- Uji Owner dan RBAC: `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\audit-local.ps1 -VerifyAll`. Backend audit yang berhenti dibuka di jendela terpisah. Enam akun simulasi dinonaktifkan setelah pengujian dan audit log dipertahankan; tidak ada perubahan transaksi bisnis.
+- Uji batas sesi dan regresi: `cd backend; npm test`. Pengujian offline memakai jam sintetis untuk batas 30 menit idle, 8 jam absolut, 10 login/menit, 2 login bersamaan, 128 sesi, dan invalidasi token saat restart.
+- Jika konfigurasi gagal setelah menyimpan file `pending-*.xml`, lanjut dengan `-Resume NAMA_FILE_PENDING` (lihat nama yang dicetak). Jangan ulang migrasi atau menghapus database.
+
+Bukti operator 2026-12-24/25: replay migrasi 1–6 dan SQL 003/004/005 lulus pada port 5434; keamanan 11/11, rekonsiliasi 9/9, HTTP laporan 11/11, Owner dan RBAC 6/6, Node 23/23 PASS. Backend dan transaksi bisnis tetap read-only. Audit langsung cluster lama port 5433 masih tertunda; konfigurasi ini bukan kesiapan produksi.
+
+
 Node.js 24, PostgreSQL 18; host loopback 127.0.0.1; API port 3090.
 Upgrade dari 2B.1 tidak mengubah password API atau data bisnis.
 
