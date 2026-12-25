@@ -154,24 +154,41 @@ try{
  const rr=await Promise.all([patch(owner,p1.id,'3',cc,ck),patch(owner,p1.id,'3',cc,ck)]);
  expect(rr.every(x=>x.data.version==='4')&&rr.filter(x=>x.replayed).length===1,'REPLAY_RACE');
  log(6,'normalized duplicates denied; concurrent stale edit 200/409; same-key race only one change');
- phase='credit obligation protection';
+ phase='credit pending request';
  let pending;
  await tx('READ WRITE',async()=>{pending=(await client.query("SELECT kopra.new_advance($1,$2,100,'synthetic pending',current_date+7) AS id",[users.OWNER.id,p2.id])).rows[0].id;});
+ phase='credit pending HTTP rejection';
  await patch(owner,p2.id,'2',{creditLimit:'99'},randomUUID(),400);
+ phase='credit pending request rejection';
  await tx('READ WRITE',()=>client.query('SELECT kopra.approve_advance($1,$2,false)',[users.OWNER.id,pending]));
- // Real financial functions exercised inside one rolled back transaction; no lasting cash/receivable changes.
+ // Real financial functions exercised inside one rolled back transaction; no lasting cash/receivable/shift changes.
+ let shiftId,disbursedId;
  await client.query('BEGIN READ WRITE');
  try{
+  phase='credit synthetic capital deposit';
   await client.query("SELECT kopra.capital_deposit($1,'CASH',500,'synthetic rollback')",[users.OWNER.id]);
-  const a=(await client.query("SELECT kopra.new_advance($1,$2,200,'synthetic rollback',current_date+7) AS id",[users.OWNER.id,p2.id])).rows[0].id;
-  await client.query('SELECT kopra.approve_advance($1,$2,true)',[users.OWNER.id,a]);
-  await client.query("SELECT kopra.disburse_advance($1,$2,'CASH','synthetic rollback')",[users.OWNER.id,a]);
+  phase='credit synthetic cashier shift';
+  shiftId=(await client.query('SELECT kopra.open_shift($1) AS id',[users.KASIR.id])).rows[0].id;
+  phase='credit synthetic advance request';
+  disbursedId=(await client.query("SELECT kopra.new_advance($1,$2,200,'synthetic rollback',current_date+7) AS id",[users.OWNER.id,p2.id])).rows[0].id;
+  phase='credit synthetic advance approval';
+  await client.query('SELECT kopra.approve_advance($1,$2,true)',[users.OWNER.id,disbursedId]);
+  phase='credit synthetic cash disbursement';
+  await client.query("SELECT kopra.disburse_advance($1,$2,'CASH','synthetic rollback')",[users.KASIR.id,disbursedId]);
+  const exposure=(await client.query('SELECT status,remaining FROM kopra.advance_requests WHERE id=$1',[disbursedId])).rows[0];
+  expect(exposure?.status==='DISBURSED'&&exposure.remaining==='200','DISBURSED_EXPOSURE');
+  phase='credit disbursed SQL rejection';
   await client.query('SET LOCAL ROLE "'+masterRole+'"');
   await client.query('SAVEPOINT exposure');
   await assert.rejects(()=>client.query('SELECT kopra.master_edit_partner($1,$2,$3,$4,$5::jsonb)',[users.OWNER.id,p2.id,randomUUID(),'2',JSON.stringify({creditLimit:'199'})]),{code:'23514'});
   await client.query('ROLLBACK TO SAVEPOINT exposure');await client.query('RESET ROLE');
   const credit=(await client.query('SELECT credit_limit,profile_version FROM kopra.partners WHERE id=$1',[p2.id])).rows[0];expect(credit.credit_limit==='9007199254740994'&&credit.profile_version==='2','CREDIT_UNCHANGED');
  }finally{await client.query('ROLLBACK')}
+ phase='credit finance rollback verification';
+ await tx('READ ONLY',async()=>{
+  const {rows:[r]}=await client.query('SELECT NOT EXISTS(SELECT FROM kopra.shifts WHERE id=$1) AND NOT EXISTS(SELECT FROM kopra.advance_requests WHERE id=$2) AND NOT EXISTS(SELECT FROM kopra.cash_transactions) AS clean',[shiftId,disbursedId]);
+  expect(r.clean,'FINANCE_FIXTURE_ROLLBACK');
+ });
  log(7,'HTTP pending exposure denied; disbursed exposure denied via SQL role in rolled-back finance transaction');
  phase='separation and regression';
  await assert.rejects(()=>readTransaction(apiPool,c=>c.query('SELECT phone FROM kopra.partners LIMIT 0')),{code:'42501'});
