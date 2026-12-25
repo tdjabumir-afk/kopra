@@ -37,7 +37,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
     - [x] ✅ 3A.3.2 API daftar dan pencarian pelanggan — kandidat PASS Windows 9/9 pada 6b1aa41 (2026-12-25), PR #3 merged; role master read terpisah, OWNER/ADMIN, legacy backend tetap, produksi belum aktif.
     - [x] ✅ 3A.3.3 API tambah pelanggan — kandidat PASS Windows 10/10 pada aa986ce (2026-12-25), PR #4 merged; kode otomatis, idempotensi, audit atomik, role terpisah; produksi belum aktif.
     - [x] ✅ 3A.3.4 API edit pelanggan — kandidat PASS Windows 10/10, unit 50/50 pada 0bcad71 (2026-12-25), PR #5 merged; edit parsial, version conflict, idempotensi, batas kredit, audit dan ACL terverifikasi; produksi belum aktif.
-    - [ ] 3A.3.5 API aktif dan nonaktif pelanggan — 🟠 kandidat draft PR #6 (a7a93e7), unit 59/59 PASS; menunggu SQL rollback dan Windows 10/10.
+    - [ ] 3A.3.5 API aktif dan nonaktif pelanggan — 🟠 PR #6; SQL kewajiban/history PASS dan rollback; sintaks tes isolasi diperbaiki (ebd0ddf), menunggu Windows -Resume 10/10.
     - [ ] 3A.3.6 Validasi token, role dan anti-duplikasi
     - [ ] 3A.3.7 Pengujian API dan regresi backend lama
   - [ ] 3A.4 Form tambah, edit dan pencarian
@@ -224,3 +224,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 3A.3.5 | Branch feature/kopra-3a35-partner-status dibuat dari main 9a9dd36; kontrak status dan rencana pengujian 11d5b9a disimpan. Kandidat 011 terisolasi; tidak ada implementasi atau perubahan database. | 🟠 |
 
 | 2026-12-25 | 3A.3.5 | Kandidat draft PR #6 a7a93e7: user menyetujui blokir transaksi belum selesai walau saldo nol. SQL 011 status gateway role khusus, kewajiban modal/utang/piutang/draft/settlement, version dan idempotensi, audit, READ COMMITTED. 007–010 replay target & role identifier only. Unit/mock HTTP 59/59 PASS (9 baru; stub pg lokal), Node syntax PASS; fresh review, guard isolation ditambahkan. SQL/PowerShell runtime Windows belum dijalankan; menunggu test SQL rollback dan 10/10, belum merge atau aktif produksi. | 🟠 |
+
+| 2026-12-25 | 3A.3.5 | Windows a7a93e7: SQL main acceptance PASS (pending/approved/disbursed advances, draft/unpaid purchases and sales, pending settlement, settled history, audit and role gates), explicit ROLLBACK. Second isolation test failed parser because generated DO block used single $ delimiter instead of matching dollar quote. Commit ebd0ddf fixes only test block delimiters to $isolation$; GitHub content verified, no migration/business/backend changes. Windows -Resume pending isolation SQL and HTTP acceptance 10/10; not merged. | 🟠 |
