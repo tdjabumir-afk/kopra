@@ -143,3 +143,10 @@ test('HTTP method, ID, query, missing route and login body validation',async t=>
     assert.deepEqual(result.body.error,{code:'INVALID_REQUEST'});
   }
 });
+
+test('oversized login body is rejected with bounded HTTP response',async t=>{
+  const request=await withServer(t,fixture());
+  const result=await request('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:' '.repeat(8193)});
+  assert.equal(result.status,413);
+  assert.deepEqual(result.body.error,{code:'BODY_TOO_LARGE'});
+});
