@@ -6,7 +6,7 @@ SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
 DO $$
 BEGIN
- IF current_database() NOT IN ('kopra_test_3a2_20261225','kopra_test_3a32_20261225','kopra_test_3a33_20261225') OR current_user<>'postgres'
+ IF current_database() NOT IN ('kopra_test_3a2_20261225','kopra_test_3a32_20261225','kopra_test_3a33_20261225','kopra_test_3a34_20261225') OR current_user<>'postgres'
  OR inet_server_port() IS DISTINCT FROM 5434 OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet
  OR lower(replace(current_setting('data_directory'),chr(92),'/'))<>'d:/project/kopra-audit-pg18'
  OR current_setting('server_version_num')::int NOT BETWEEN 180000 AND 189999
