@@ -39,7 +39,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
     - [x] ✅ 3A.3.4 API edit pelanggan — kandidat PASS Windows 10/10, unit 50/50 pada 0bcad71 (2026-12-25), PR #5 merged; edit parsial, version conflict, idempotensi, batas kredit, audit dan ACL terverifikasi; produksi belum aktif.
     - [x] ✅ 3A.3.5 API aktif dan nonaktif pelanggan — kandidat SQL rollback dan Windows 10/10 PASS pada ebd0ddf (2026-12-25), PR #6 merged; role, status, kewajiban, transaksi belum selesai, audit, race dan rekonsiliasi terverifikasi; produksi belum aktif.
     - [x] ✅ 3A.3.6 Validasi token, role dan anti-duplikasi — Windows PASS 14/14, unit 59/59 (2026-12-25), produksi belum aktif.
-    - [ ] 🟠 3A.3.7 Pengujian API dan regresi backend lama — baseline Windows PASS 2/2 (2026-12-25); integrasi HTTP gabungan belum diuji.
+    - [ ] 🟠 3A.3.7 Pengujian API dan regresi backend lama — baseline Windows PASS 2/2 (2026-12-25); kandidat HTTP 3A.3.7B unit/mock 67/67 PASS (2026-12-26, c39b845); integrasi PostgreSQL nyata belum diuji.
   - [ ] 3A.4 Form tambah, edit dan pencarian
   - [ ] 3A.5 Integrasi informasi saldo piutang
   - [ ] 3A.6 Hak akses dan anti-duplikasi
@@ -234,3 +234,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 3A.3.6 | Screenshot operator Windows 09:48: unit 59/59, audit 14/14, ACL 11/11, reconciliation 9/9, cleanup PASS. Expected checkout 3bd30f3; SHA not visible in screenshot. Legacy unchanged; no production activation. | ✅ (kandidat) |
 
 | 2026-12-25 | 3A.3.7 | Screenshot operator Windows 09:52: baseline regression 2/2 PASS, candidate security 14/14, legacy Owner and reports 11/11, RBAC 6/6, reconciliation 9/9, isolated PostgreSQL 5434, cleanup PASS. Expected checkout 3811a42; SHA not visible. Unified HTTP integration explicitly not covered; no production activation. | 🟠 |
+
+| 2026-12-26 | 3A.3.7B | Cabang feature/kopra-3a37-api-regression: server 0168f8d, perbaikan gate identitas pool auth 71758dc, tes mock b09d4ec dan c39b845. Tes baru membuktikan bug awal (6/7), perbaikan 7/7, tambahan body limit 8/8; npm test lengkap 67/67 PASS pada Node 24.24.0 dengan pool tiruan dan HTTP loopback, termasuk 59 tes lama. Sintaks empat modul unified PASS; blob server dan tes GitHub cocok dengan file yang diuji. Bukan verifikasi PostgreSQL Windows, transaksi HTTP nyata, concurrency, rekonsiliasi atau cleanup fixture. Tidak ada migrasi, operasi database, perubahan kredensial, produksi atau ARUshop. Tahap tetap oranye; belum merge ke main dan UI belum dimulai. | 🟠 |
