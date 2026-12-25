@@ -81,12 +81,12 @@ BEGIN
 END $$;
 ROLLBACK;
 BEGIN ISOLATION LEVEL REPEATABLE READ READ WRITE;
-DO $ BEGIN
+DO $isolation$ BEGIN
  BEGIN
   PERFORM kopra.master_set_partner_status(1,1,gen_random_uuid(),1,false);
   RAISE EXCEPTION 'Expected snapshot isolation rejection';
  EXCEPTION WHEN invalid_parameter_value THEN NULL;
  END;
-END $;
+END $isolation$;
 ROLLBACK;
 \echo PASS: KOPRA 3A.3.5 SQL obligations and history rollback
