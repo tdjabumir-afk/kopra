@@ -25,7 +25,7 @@ export async function buildUnifiedServer({pools,configs}){
   await checkCreateDatabase(pools.create,configs.create);
   await checkEditDatabase(pools.edit,configs.edit);
   await checkStatusDatabase(pools.status,configs.status);
-  if(!await checkAuthDatabase(pools.auth,configs.status))throw Error('Auth gate failed');
+  if(!await checkAuthDatabase(pools.auth,{authDb:configs.auth.db}))throw Error('Auth gate failed');
  };
  await check();
  const auth=createAuth(username=>lookupUser(pools.auth,username));
