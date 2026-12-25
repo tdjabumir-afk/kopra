@@ -4,7 +4,7 @@ SET LOCAL search_path=pg_catalog,kopra;
 SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
 DO $$ BEGIN
- IF current_database()<>'kopra_test_3a34_20261225' OR current_user<>'postgres'
+ IF current_database() NOT IN ('kopra_test_3a34_20261225','kopra_test_3a35_20261225') OR current_user<>'postgres'
  OR inet_server_port() IS DISTINCT FROM 5434 OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet
  OR lower(replace(current_setting('data_directory'),chr(92),'/'))<>'d:/project/kopra-audit-pg18'
  OR current_setting('server_version_num')::int NOT BETWEEN 180000 AND 189999
@@ -17,20 +17,21 @@ CREATE FUNCTION kopra.bump_partner_version() RETURNS trigger LANGUAGE plpgsql SE
 BEGIN NEW.profile_version:=OLD.profile_version+1; RETURN NEW; END $$;
 REVOKE ALL ON FUNCTION kopra.bump_partner_version() FROM PUBLIC;
 CREATE TRIGGER partner_version_bump BEFORE UPDATE ON kopra.partners FOR EACH ROW EXECUTE FUNCTION kopra.bump_partner_version();
-CREATE ROLE kopra_test_3a34_20261225_master_edit_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-CREATE ROLE kopra_test_3a34_20261225_master_edit LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD NULL;
-GRANT CONNECT ON DATABASE kopra_test_3a34_20261225 TO kopra_test_3a34_20261225_master_edit;
-ALTER ROLE kopra_test_3a34_20261225_master_edit IN DATABASE kopra_test_3a34_20261225 SET default_transaction_read_only=on;
-GRANT USAGE ON SCHEMA kopra TO kopra_test_3a34_20261225_master_edit,kopra_test_3a34_20261225_master_edit_owner;
-GRANT CREATE ON SCHEMA kopra TO kopra_test_3a34_20261225_master_edit_owner;
-GRANT SELECT(id,active,role_code) ON kopra.users TO kopra_test_3a34_20261225_master_edit_owner;
+SELECT current_database() AS candidate_db,current_database()||'_master_edit' AS me,current_database()||'_master_edit_owner' AS me_owner,current_database()||'_master_create' AS mc,current_database()||'_master_read' AS mr,current_database()||'_api' AS report_role,current_database()||'_auth' AS auth_role \gset
+CREATE ROLE :"me_owner" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE :"me" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+GRANT CONNECT ON DATABASE :"candidate_db" TO :"me";
+ALTER ROLE :"me" IN DATABASE :"candidate_db" SET default_transaction_read_only=on;
+GRANT USAGE ON SCHEMA kopra TO :"me",:"me_owner";
+GRANT CREATE ON SCHEMA kopra TO :"me_owner";
+GRANT SELECT(id,active,role_code) ON kopra.users TO :"me_owner";
 -- Existing 007 update function reads the complete partner row and preserves active status.
-GRANT SELECT,UPDATE(name,village_id,phone,bank_account,credit_limit,active) ON kopra.partners TO kopra_test_3a34_20261225_master_edit_owner;
-GRANT SELECT(partner_id,status,remaining,amount) ON kopra.advance_requests TO kopra_test_3a34_20261225_master_edit_owner;
-GRANT INSERT(actor_id,action,reference,detail) ON kopra.audit_logs TO kopra_test_3a34_20261225_master_edit_owner;
-GRANT SELECT(actor_id,request_id,action,payload_hash,result),INSERT(actor_id,request_id,action,payload_hash,result) ON kopra.idempotency_keys TO kopra_test_3a34_20261225_master_edit_owner;
-GRANT USAGE ON SEQUENCE kopra.audit_logs_id_seq TO kopra_test_3a34_20261225_master_edit_owner;
-GRANT EXECUTE ON FUNCTION kopra.check_actor(bigint,text[]),kopra.validate_partner_identity(text,text,text,text,bigint),kopra.update_partner(bigint,bigint,text,bigint,text,text,bigint,boolean),kopra.log_event(bigint,text,text,jsonb),kopra.record_request(bigint,uuid,text,text,jsonb) TO kopra_test_3a34_20261225_master_edit_owner;
+GRANT SELECT,UPDATE(name,village_id,phone,bank_account,credit_limit,active) ON kopra.partners TO :"me_owner";
+GRANT SELECT(partner_id,status,remaining,amount) ON kopra.advance_requests TO :"me_owner";
+GRANT INSERT(actor_id,action,reference,detail) ON kopra.audit_logs TO :"me_owner";
+GRANT SELECT(actor_id,request_id,action,payload_hash,result),INSERT(actor_id,request_id,action,payload_hash,result) ON kopra.idempotency_keys TO :"me_owner";
+GRANT USAGE ON SEQUENCE kopra.audit_logs_id_seq TO :"me_owner";
+GRANT EXECUTE ON FUNCTION kopra.check_actor(bigint,text[]),kopra.validate_partner_identity(text,text,text,text,bigint),kopra.update_partner(bigint,bigint,text,bigint,text,text,bigint,boolean),kopra.log_event(bigint,text,text,jsonb),kopra.record_request(bigint,uuid,text,text,jsonb) TO :"me_owner";
 
 CREATE FUNCTION kopra.master_edit_snapshot(p_actor bigint,p_id bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -89,10 +90,10 @@ BEGIN
  RETURN v_result||jsonb_build_object('replayed',false);
 END $$;
 REVOKE ALL ON FUNCTION kopra.master_edit_snapshot(bigint,bigint),kopra.master_edit_partner(bigint,bigint,uuid,bigint,jsonb) FROM PUBLIC;
-ALTER FUNCTION kopra.master_edit_snapshot(bigint,bigint) OWNER TO kopra_test_3a34_20261225_master_edit_owner;
-ALTER FUNCTION kopra.master_edit_partner(bigint,bigint,uuid,bigint,jsonb) OWNER TO kopra_test_3a34_20261225_master_edit_owner;
-REVOKE CREATE ON SCHEMA kopra FROM kopra_test_3a34_20261225_master_edit_owner;
-GRANT EXECUTE ON FUNCTION kopra.master_edit_snapshot(bigint,bigint),kopra.master_edit_partner(bigint,bigint,uuid,bigint,jsonb) TO kopra_test_3a34_20261225_master_edit;
+ALTER FUNCTION kopra.master_edit_snapshot(bigint,bigint) OWNER TO :"me_owner";
+ALTER FUNCTION kopra.master_edit_partner(bigint,bigint,uuid,bigint,jsonb) OWNER TO :"me_owner";
+REVOKE CREATE ON SCHEMA kopra FROM :"me_owner";
+GRANT EXECUTE ON FUNCTION kopra.master_edit_snapshot(bigint,bigint),kopra.master_edit_partner(bigint,bigint,uuid,bigint,jsonb) TO :"me";
 CREATE VIEW kopra.v_master_edit_security AS
 SELECT (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) AS migrations,
  current_user=current_database()||'_master_edit'
@@ -108,21 +109,21 @@ SELECT (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) AS mig
  AND (SELECT count(*) FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.oid IN ('kopra.master_edit_partner(bigint,bigint,uuid,bigint,jsonb)'::regprocedure,'kopra.master_edit_snapshot(bigint,bigint)'::regprocedure) AND p.prosecdef AND r.rolname=current_database()||'_master_edit_owner' AND NOT(r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolinherit OR r.rolreplication OR r.rolbypassrls) AND NOT EXISTS(SELECT FROM pg_auth_members m WHERE m.member=r.oid OR m.roleid=r.oid) AND EXISTS(SELECT FROM unnest(p.proconfig) a WHERE replace(a,' ','')='search_path=pg_catalog,pg_temp') AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))=2
  AS passed;
 REVOKE ALL ON kopra.v_master_edit_security FROM PUBLIC;
-GRANT SELECT ON kopra.v_master_edit_security TO kopra_test_3a34_20261225_master_edit;
+GRANT SELECT ON kopra.v_master_edit_security TO :"me";
 INSERT INTO kopra.migrations(version,name) VALUES(10,'candidate restricted versioned partner edit gateway');
-SET LOCAL ROLE kopra_test_3a34_20261225_master_edit;
+SET LOCAL ROLE :"me";
 DO $$ BEGIN IF (SELECT passed FROM kopra.v_master_edit_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Edit ACL failed'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a34_20261225_master_create;
+SET LOCAL ROLE :"mc";
 DO $$ BEGIN IF (SELECT passed FROM kopra.v_master_create_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Create ACL failed'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a34_20261225_master_read;
+SET LOCAL ROLE :"mr";
 DO $$ BEGIN IF (SELECT passed FROM kopra.v_master_read_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Read ACL regression'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a34_20261225_api;
+SET LOCAL ROLE :"report_role";
 DO $$ BEGIN IF (SELECT count(*) FROM kopra.v_backend_security)<>11 OR EXISTS(SELECT FROM kopra.v_backend_security WHERE passed IS DISTINCT FROM true) OR (SELECT count(*) FROM kopra.v_reconciliation)<>9 OR EXISTS(SELECT FROM kopra.v_reconciliation WHERE difference IS DISTINCT FROM 0) THEN RAISE EXCEPTION 'Report regression'; END IF; END $$;
 RESET ROLE;
-SET LOCAL ROLE kopra_test_3a34_20261225_auth;
+SET LOCAL ROLE :"auth_role";
 DO $$ BEGIN IF (SELECT passed FROM kopra.v_auth_security) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Auth regression'; END IF; END $$;
 RESET ROLE;
 COMMIT;

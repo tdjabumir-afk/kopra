@@ -1,0 +1,22 @@
+# 3A.3.5 — API aktif/nonaktif pelanggan (kandidat)
+## Scope
+Target baru `kopra_test_3a35_20261225`, PostgreSQL 18, 127.0.0.1:5434, data dir D:/PROJECT/KOPRA-AUDIT-PG18; replay 001–011. Lima target terdahulu diverifikasi identitas/versi secara read-only. Migrasi reguler 001–006, executable legacy/read/create/edit, layanan 3091, DB ARUshop dan produksi tidak diubah. 007–010 hanya menambah target allowlist dan, jika diperlukan, nama role dinamis identik dengan pola kandidat 009. Tidak menghapus atau menimpa DB.
+## Contract
+Dedicated candidate HTTP server loopback (ephemeral untuk test). GET /api/v1/partners/:id/status mengembalikan id/code/name/kind/active/version saja; PATCH pada path sama menerima bearer session OWNER/ADMIN, UUID Idempotency-Key, body tepat {expectedVersion: positive bigint string, active: boolean}. No contact/bank, no edit fields, no delete. 200 changed/no-op/replay; 400 malformed; 401 missing/invalid/revoked; 403 role; 404 missing; 409 stale/key conflict/obligation; 503 sanitized. Same actor/key/payload returns original result, even after later status versions; different action or payload conflicts. No-op records key but not audit/version, changed increments profile_version once, audit PARTNER_STATUS with actor/code/old and new active; no financial mutation. Reactivation preserves unique identity and existing history.
+## Conservative business rule (review required)
+Deactivate only if no pending/approved advance or disbursed advance with remaining >0; no DRAFT purchase, VALIDATED purchase with total-paid-offset_amount >0, or PENDING settlement linked to purchase; no DRAFT sale or DELIVERED sale with total-paid >0. Closed/rejected/cancelled fully settled history is retained and must not block. Reactivation allowed. Use same advisory transaction lock as finance/check_actor and row locking; recheck active actor inside SQL. Legacy financial behavior is not changed. A later financial reversal may create an outstanding obligation on an inactive partner; existing settlement/payment behavior is preserved, not redesigned in this stage.
+## Security
+New no-login narrow definer and dedicated login only EXECUTE status gateways and SELECT own ACL view. Definer gets scoped SELECTs, UPDATE(active) only, required sequence/audit/idempotency/internal function access; no finance writes, direct table login access, create/delete, PUBLIC EXECUTE. Exact candidate and migrations 1–11 enforced read and write. Existing role, report ACL and reconciliation remain unchanged.
+## Verification
+Unit tests before code (RED/GREEN); npm test full suite. Windows runner verifies five old DBs read-only and uses isolated candidate with strong temporary role secrets (DPAPI existing admin, no plaintext printed). Real HTTP RBAC/GET/PATCH, exact bigint, stale, replay/no-op, concurrent status and finance, pending/approved/disbursed advance and purchase/sale/settlement blockers, settled-history retention, previous read/create/edit ACL and report 11/11, reconciliation 9/9. Financial fixtures inside rolled-back transactions; if using CASH open and use KASIR shift, or use BANK with proof. No active synthetic accounts/role secrets after success or verified cleanup; no merge until local PostgreSQL acceptance evidence.
+
+## Confirmed policy and execution
+User confirmed blocking incomplete transactions even if current balance is zero. SQL writes require READ COMMITTED for current visibility under finance advisory lock. SQL test rollbacks cover pending/approved/disbursed advance, paid vs unpaid purchase/sale, draft purchase/sale and synthetic pending settlement; actual HTTP runtime covers RBAC, version, replay, finance/status race and cleanup. Prior candidates replay changes are allowlist/role identifiers only. Existing financial functions stay unchanged (including reversal behavior).
+
+Run first time from Windows candidate branch:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-partner-status-3a35.ps1
+```
+Only use -Resume after a verified clean failure. Expected: PASS: KOPRA 3A.3.5 PARTNER STATUS API 10/10; legacy backend unchanged; no active test accounts. No production activation. PostgreSQL 18 and PowerShell runtime acceptance pending.
+
+Serialization contract is READ COMMITTED for status and finance; privileged legacy SQL sessions deliberately using other isolation levels are outside this candidate guarantee. No change to previous finance functions.
