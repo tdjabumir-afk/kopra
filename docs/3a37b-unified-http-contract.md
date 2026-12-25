@@ -26,3 +26,11 @@ Create separate candidate-only adapters/server and verifier; retain original mod
 10. Record exact checkout, test results and commit; no green parent stage until all gates pass.
 
 No runtime implementation or Windows execution is claimed by this document.
+
+## Windows acceptance runner (2026-12-26)
+
+Run from a clean checkout of the candidate branch: `powershell -NoProfile -File .\\scripts\\test-api-regression-3a37b.ps1`. The new runner opts into `audit-master-security-3a36.ps1 -UnifiedHttp` and then runs the existing legacy `audit-local.ps1 -VerifyAll` gate. The 3A.3.6 default mode remains available. The unified mode reuses the parent verifier's exact database/port/cluster/migration identity, advisory lock, prior-five-database read-only checks, restricted pools, synthetic fixtures and cleanup; no new credential storage or changes to operational credentials. The fixture namespace is validated before supplemental HTTP tests. 
+
+The parent audit now exercises status, pending obligation and finance/status concurrency over the unified HTTP listener. Supplemental checks use the same live sessions for every partner route, including 35 anonymous/RBAC denials, create/search/detail/profile, exact bigint, idempotency and normalized duplicate, edit/status/read-after-write, concurrent duplicate/same-key/edit-status requests, and strict validation. Revocation is checked again on partner routes. The audit retains the legacy DB ACL/reconciliation and cleanup requirements. 
+
+Offline evidence: Node 24.24.0 syntax checks and 69/69 unit/mock tests PASS; missing authorization and invalid-mode guards stopped before database connection. Scripts have not been executed on Windows or real PostgreSQL in the assistant environment. The expected candidate integration output is unified audit 14/14 plus the supplemental HTTP PASS and legacy regression 2/2. Review any STOP output before rerunning; do not share credentials. No completion or production activation until actual operator evidence is reviewed.
