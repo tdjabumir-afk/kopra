@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$UnifiedHttp)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $psql='C:\Program Files\PostgreSQL\18\bin\psql.exe'
@@ -37,7 +37,8 @@ try{
     Write-Host 'PASS: prior five databases verified read-only; auditing existing isolated 3A.3.5 candidate only.' -ForegroundColor Green
     $env:KOPRA_3A36_ADMIN=$env:PGPASSWORD
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-    & $node $test
+    if($UnifiedHttp){& $node $test --unified-http}
+    else {& $node $test}
     if($LASTEXITCODE -ne 0){throw 'Master security audit failed. Send diagnostic output only; never share passwords.'}
 }finally{
     foreach($k in $keys){[Environment]::SetEnvironmentVariable($k,$old[$k],'Process');$old[$k]=$null}

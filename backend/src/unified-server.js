@@ -1,0 +1,90 @@
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {validId,parsePartnerQuery,listPartners,partnerDetail,checkMasterDatabase} from './unified-read.js';
+import {parseCreate,createPartner,checkCreateDatabase} from './unified-create.js';
+import {parseEdit,getProfile,editPartner,checkEditDatabase} from './unified-edit.js';
+import {parseStatus,getStatus,setStatus,checkStatusDatabase,statusDatabase} from './partner-status.js';
+import {checkAuthDatabase,createAuth,lookupUser} from './auth.js';
+
+const invalid=()=>Object.assign(Error('INVALID_REQUEST'),{status:400});
+async function body(req){
+ if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))throw invalid();
+ const chunks=[];let n=0;
+ for await(const b of req){n+=b.length;if(n>8192)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});chunks.push(b)}
+ try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{throw invalid()}
+}
+export async function buildUnifiedServer({pools,configs,now=Date.now}){
+ const roles={read:'master_read',create:'master_create',edit:'master_edit',status:'master_status',auth:'auth'};
+ for(const [k,suffix] of Object.entries(roles)){
+  const d=configs[k]?.db;
+  if(!pools[k]||d?.host!=='127.0.0.1'||d.port!==5434||d.database!==statusDatabase||d.user!==statusDatabase+'_'+suffix)throw Error('Unified target rejected');
+ }
+ if(new Set(Object.values(pools)).size!==5)throw Error('Distinct pools required');
+ const check=async()=>{
+  await checkMasterDatabase(pools.read,configs.read);
+  await checkCreateDatabase(pools.create,configs.create);
+  await checkEditDatabase(pools.edit,configs.edit);
+  await checkStatusDatabase(pools.status,configs.status);
+  if(!await checkAuthDatabase(pools.auth,{authDb:configs.auth.db}))throw Error('Auth gate failed');
+ };
+ await check();
+ const auth=createAuth(username=>lookupUser(pools.auth,username),{now});
+ return createServer(async(req,res)=>{
+  const requestId=randomUUID();
+  const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Request-ID':requestId});res.end(JSON.stringify({...data,requestId}))};
+  const reject=(status,code)=>send(status,{ok:false,error:{code}});
+  const allow=(methods)=>{res.setHeader('Allow',methods.join(', '));return reject(405,'METHOD_NOT_ALLOWED')};
+  let action='';
+  try{
+   if(!req.url?.startsWith('/'))throw invalid();
+   const url=new URL(req.url,'http://127.0.0.1');
+   if(url.origin!=='http://127.0.0.1')throw invalid();
+   const path=url.pathname,m=req.method;
+   if(url.search&&!(path==='/api/v1/partners'&&m==='GET'))throw invalid();
+   if(path==='/api/v1/health'){
+    if(m!=='GET')return allow(['GET']);
+    await check();return send(200,{ok:true,stage:'3A.3.7B',mode:'unified-candidate'});
+   }
+   if(['/api/v1/auth/login','/api/v1/auth/me','/api/v1/auth/logout'].includes(path)){
+    const method=path.endsWith('/me')?'GET':'POST';
+    if(m!==method)return allow([method]);
+    if(path.endsWith('/login'))return send(200,{ok:true,...await auth.login(await body(req))});
+    if(path.endsWith('/me'))return send(200,{ok:true,user:await auth.session(req.headers.authorization)});
+    auth.logout(req.headers.authorization);return send(200,{ok:true});
+   }
+   const match=/^\/api\/v1\/partners\/([^/]+)(?:\/(status|profile))?$/.exec(path);
+   const collection=path==='/api/v1/partners';
+   if(!collection&&!match)return reject(404,'NOT_FOUND');
+   const id=match?.[1],sub=match?.[2];
+   if(!collection&&!validId(id))throw invalid();
+   const methods=collection?['GET','POST']:sub==='profile'?['GET']:['GET','PATCH'];
+   if(!methods.includes(m))return allow(methods);
+   const actor=await auth.session(req.headers.authorization);
+   if(!['OWNER','ADMIN'].includes(actor.role))return reject(403,'FORBIDDEN');
+   if(!validId(actor.id))return reject(401,'UNAUTHORIZED');
+   const a=actor.id,key=req.headers['idempotency-key'];
+   if(collection&&m==='GET')return send(200,{ok:true,...await listPartners(pools.read,configs.read,a,parsePartnerQuery(url.searchParams))});
+   if(collection){
+    action='create';const r=await createPartner(pools.create,configs.create,a,parseCreate(await body(req),key));
+    return send(r.replayed?200:201,{ok:true,...r});
+   }
+   if(m==='GET'){
+    const data=sub==='status'?await getStatus(pools.status,configs.status,a,id):sub==='profile'?await getProfile(pools.edit,configs.edit,a,id):await partnerDetail(pools.read,configs.read,a,id);
+    return data?send(200,{ok:true,data}):reject(404,'NOT_FOUND');
+   }
+   action=sub==='status'?'status':'edit';
+   const r=action==='status'?await setStatus(pools.status,configs.status,a,id,parseStatus(await body(req),key)):await editPartner(pools.edit,configs.edit,a,id,parseEdit(await body(req),key));
+   return send(200,{ok:true,...r});
+  }catch(e){
+   const statuses={400:'INVALID_REQUEST',401:'UNAUTHORIZED',403:'FORBIDDEN',413:'BODY_TOO_LARGE',429:'RATE_LIMIT'};
+   if(statuses[e?.status])return reject(e.status,statuses[e.status]);
+   if(e?.code==='42501')return reject(403,'FORBIDDEN');
+   if(e?.code==='23505')return reject(409,'REQUEST_CONFLICT');
+   if(e?.code==='40001')return reject(409,'STALE_VERSION');
+   if(e?.code==='55000')return reject(409,action==='status'?'OPEN_OBLIGATIONS':'INACTIVE_PARTNER');
+   if(e?.code==='P0002')return reject(404,'NOT_FOUND');
+   if(['23503','23514','22023','22P02','22003'].includes(e?.code))return reject(400,'INVALID_REQUEST');
+   return reject(503,'UNIFIED_UNAVAILABLE');
+  }
+ });
+}

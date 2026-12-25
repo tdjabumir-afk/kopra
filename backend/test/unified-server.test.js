@@ -1,0 +1,152 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {buildUnifiedServer} from '../src/unified-server.js';
+import {statusDatabase} from '../src/partner-status.js';
+
+const roleSuffixes = { read:'master_read', create:'master_create', edit:'master_edit', status:'master_status', auth:'auth' };
+const db = key => ({host:'127.0.0.1', port:5434, database:statusDatabase, user:statusDatabase+'_'+roleSuffixes[key]});
+const fixture = () => {
+  const configs = Object.fromEntries(Object.keys(roleSuffixes).map(key => [key,{db:db(key)}]));
+  configs.status.authDb = db('auth');
+  const rows = Object.fromEntries(Object.keys(roleSuffixes).map(key => [key,{
+    db:statusDatabase, database:statusDatabase, port:5434, role:db(key).user, session_role:db(key).user,
+    version:180000, ro:'on', read_only:'on', host:'127.0.0.1', passed:true,
+    migrations:Array.from({length:11},(_,i)=>i+1)
+  }]));
+  const activity = [];
+  const pools = Object.fromEntries(Object.keys(roleSuffixes).map(key => [key,{
+    async connect(){
+      activity.push([key,'connect']);
+      return {
+        async query(sql){
+          activity.push([key,sql]);
+          if (['BEGIN READ ONLY','COMMIT','ROLLBACK'].includes(sql)) return {rows:[]};
+          if(sql.includes(key==='auth'?'kopra.v_auth_security':'kopra.v_'+roleSuffixes[key]+'_security')) return {rows:[rows[key]]};
+          throw new Error('Unexpected SQL in read-only fixture');
+        },
+        release(){activity.push([key,'release']);}
+      };
+    }
+  }]));
+  return {configs,pools,rows,activity};
+};
+
+async function withServer(t, f){
+  const server = await buildUnifiedServer(f);
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{server.closeAllConnections(); await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));});
+  const base='http://127.0.0.1:'+server.address().port;
+  return async(path,options)=>{
+    const response=await fetch(base+path,options);
+    return {status:response.status,headers:response.headers,body:await response.json()};
+  };
+}
+
+test('requires five distinct candidate pools, rejects other hosts and ports before SQL',async()=>{
+  for(const field of ['host','port','database','user']){
+    const f=fixture();
+    f.configs.read.db[field]=field==='port'?5432:'unexpected';
+    await assert.rejects(buildUnifiedServer(f),/Unified target rejected/);
+    assert.equal(f.activity.length,0);
+  }
+  const f=fixture();
+  f.pools.edit=f.pools.create;
+  await assert.rejects(buildUnifiedServer(f),/Distinct pools required/);
+  assert.equal(f.activity.length,0);
+});
+
+test('every pool must pass its actual identity/security checks at startup',async()=>{
+  for(const key of Object.keys(roleSuffixes)){
+    const f=fixture();
+    f.rows[key].passed=false;
+    await assert.rejects(buildUnifiedServer(f));
+    assert.ok(f.activity.some(([k,sql])=>k===key&&sql==='ROLLBACK'));
+  }
+});
+
+test('authentication gate does not trust another adapter configuration',async()=>{
+  const f=fixture();
+  f.configs.status.authDb=db('status');
+  f.rows.auth.role=db('status').user;
+  f.rows.auth.session_role=db('status').user;
+  await assert.rejects(buildUnifiedServer(f));
+});
+
+test('candidate rejects changed database session role, PostgreSQL version or migrations',async()=>{
+  for(const [field,value] of [['session_role','unexpected'],['version',170000],['migrations',[1,2,3]],['ro','off']]){
+    const f=fixture();
+    f.rows.edit[field]=value;
+    await assert.rejects(buildUnifiedServer(f));
+  }
+});
+
+test('HTTP health reports candidate only, no-store and request ID; failed gate becomes 503',async t=>{
+  const f=fixture();
+  const request=await withServer(t,f);
+  const health=await request('/api/v1/health');
+  assert.equal(health.status,200);
+  assert.equal(health.body.stage,'3A.3.7B');
+  assert.equal(health.body.mode,'unified-candidate');
+  assert.equal(health.headers.get('cache-control'),'no-store');
+  assert.equal(health.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(health.headers.get('x-request-id'),health.body.requestId);
+  f.rows.status.passed=false;
+  const failure=await request('/api/v1/health');
+  assert.equal(failure.status,503);
+  assert.deepEqual(failure.body.error,{code:'UNIFIED_UNAVAILABLE'});
+});
+
+test('all valid customer routes reject anonymous requests without invoking write SQL',async t=>{
+  const f=fixture();
+  const request=await withServer(t,f);
+  f.activity.length=0;
+  for(const [method,path] of [
+    ['GET','/api/v1/partners'],['POST','/api/v1/partners'],
+    ['GET','/api/v1/partners/1'],['PATCH','/api/v1/partners/1'],
+    ['GET','/api/v1/partners/1/profile'],
+    ['GET','/api/v1/partners/1/status'],['PATCH','/api/v1/partners/1/status'],
+    ['GET','/api/v1/auth/me']
+  ]){
+    const response=await request(path,{method});
+    assert.equal(response.status,401,method+' '+path);
+    assert.deepEqual(response.body.error,{code:'UNAUTHORIZED'});
+  }
+  assert.deepEqual(f.activity,[]);
+});
+
+test('HTTP method, ID, query, missing route and login body validation',async t=>{
+  const request=await withServer(t,fixture());
+  for(const [method,path,status,code,allow] of [
+    ['POST','/api/v1/health',405,'METHOD_NOT_ALLOWED','GET'],
+    ['GET','/api/v1/auth/login',405,'METHOD_NOT_ALLOWED','POST'],
+    ['DELETE','/api/v1/partners',405,'METHOD_NOT_ALLOWED','GET, POST'],
+    ['PATCH','/api/v1/partners/1/profile',405,'METHOD_NOT_ALLOWED','GET'],
+    ['GET','/api/v1/partners/0',400,'INVALID_REQUEST'],
+    ['GET','/api/v1/partners/9223372036854775808',400,'INVALID_REQUEST'],
+    ['PATCH','/api/v1/partners/1?unexpected=1',400,'INVALID_REQUEST'],
+    ['GET','/api/v1/missing',404,'NOT_FOUND']
+  ]){
+    const result=await request(path,{method});
+    assert.equal(result.status,status,method+' '+path);
+    assert.deepEqual(result.body.error,{code});
+    if(allow) assert.equal(result.headers.get('allow'),allow);
+  }
+  for(const options of [
+    {method:'POST',body:'{}'},
+    {method:'POST',headers:{'content-type':'application/json'},body:'{'},
+    {method:'POST',headers:{'content-type':'application/json'},body:'{}'}
+  ]){
+    const result=await request('/api/v1/auth/login',options);
+    assert.equal(result.status,400);
+    assert.deepEqual(result.body.error,{code:'INVALID_REQUEST'});
+  }
+});
+
+test('oversized login body is rejected with bounded HTTP response',async t=>{
+  const request=await withServer(t,fixture());
+  const result=await request('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:' '.repeat(8193)});
+  assert.equal(result.status,413);
+  assert.deepEqual(result.body.error,{code:'BODY_TOO_LARGE'});
+});
