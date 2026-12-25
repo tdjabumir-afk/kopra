@@ -37,7 +37,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
     - [x] ✅ 3A.3.2 API daftar dan pencarian pelanggan — kandidat PASS Windows 9/9 pada 6b1aa41 (2026-12-25), PR #3 merged; role master read terpisah, OWNER/ADMIN, legacy backend tetap, produksi belum aktif.
     - [x] ✅ 3A.3.3 API tambah pelanggan — kandidat PASS Windows 10/10 pada aa986ce (2026-12-25), PR #4 merged; kode otomatis, idempotensi, audit atomik, role terpisah; produksi belum aktif.
     - [x] ✅ 3A.3.4 API edit pelanggan — kandidat PASS Windows 10/10, unit 50/50 pada 0bcad71 (2026-12-25), PR #5 merged; edit parsial, version conflict, idempotensi, batas kredit, audit dan ACL terverifikasi; produksi belum aktif.
-    - [ ] 3A.3.5 API aktif dan nonaktif pelanggan — 🟠 rancangan disimpan di branch feature/kopra-3a35-partner-status (11d5b9a), menunggu konfirmasi aturan blokir kewajiban dan implementasi; belum diuji.
+    - [ ] 3A.3.5 API aktif dan nonaktif pelanggan — 🟠 kandidat draft PR #6 (a7a93e7), unit 59/59 PASS; menunggu SQL rollback dan Windows 10/10.
     - [ ] 3A.3.6 Validasi token, role dan anti-duplikasi
     - [ ] 3A.3.7 Pengujian API dan regresi backend lama
   - [ ] 3A.4 Form tambah, edit dan pencarian
@@ -222,3 +222,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-25 | 3A.3.4 | Windows operator evidence 2026-12-25 09:24, tested exact head 0bcad71: npm tests 50/50 pass, fail 0; acceptance 10/10 PASS on isolated PostgreSQL 18 candidate (migrations 1–10), including pending and disbursed credit-exposure rejection, rollback of financial fixtures, concurrent edits, idempotent replay, contact preservation, restricted role access, 11/11 report ACL, 9/9 reconciliations, session revocation, all synthetic partners/users inactive and temporary passwords removed; prior four DB targets verified read-only. Legacy backend unchanged. Runtime acceptance evidence is operator screenshot, not GitHub CI or production activation. PR #5 merged ke main 69bf9aa; kandidat 007–009 hanya perluasan target sandbox/replay role, migrasi reguler 1–6 dan executable sebelumnya tidak berubah. | ✅ (kandidat) |
 
 | 2026-12-25 | 3A.3.5 | Branch feature/kopra-3a35-partner-status dibuat dari main 9a9dd36; kontrak status dan rencana pengujian 11d5b9a disimpan. Kandidat 011 terisolasi; tidak ada implementasi atau perubahan database. | 🟠 |
+
+| 2026-12-25 | 3A.3.5 | Kandidat draft PR #6 a7a93e7: user menyetujui blokir transaksi belum selesai walau saldo nol. SQL 011 status gateway role khusus, kewajiban modal/utang/piutang/draft/settlement, version dan idempotensi, audit, READ COMMITTED. 007–010 replay target & role identifier only. Unit/mock HTTP 59/59 PASS (9 baru; stub pg lokal), Node syntax PASS; fresh review, guard isolation ditambahkan. SQL/PowerShell runtime Windows belum dijalankan; menunggu test SQL rollback dan 10/10, belum merge atau aktif produksi. | 🟠 |
