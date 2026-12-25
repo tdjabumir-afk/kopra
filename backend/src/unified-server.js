@@ -13,7 +13,7 @@ async function body(req){
  for await(const b of req){n+=b.length;if(n>8192)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});chunks.push(b)}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{throw invalid()}
 }
-export async function buildUnifiedServer({pools,configs}){
+export async function buildUnifiedServer({pools,configs,now=Date.now}){
  const roles={read:'master_read',create:'master_create',edit:'master_edit',status:'master_status',auth:'auth'};
  for(const [k,suffix] of Object.entries(roles)){
   const d=configs[k]?.db;
@@ -28,7 +28,7 @@ export async function buildUnifiedServer({pools,configs}){
   if(!await checkAuthDatabase(pools.auth,{authDb:configs.auth.db}))throw Error('Auth gate failed');
  };
  await check();
- const auth=createAuth(username=>lookupUser(pools.auth,username));
+ const auth=createAuth(username=>lookupUser(pools.auth,username),{now});
  return createServer(async(req,res)=>{
   const requestId=randomUUID();
   const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Request-ID':requestId});res.end(JSON.stringify({...data,requestId}))};
