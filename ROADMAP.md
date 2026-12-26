@@ -315,3 +315,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - ✅ 2026-12-26 — 3A.5C.4A.4 baseline inventory verified by operator psql output, script commit 56510fda, checkout last observed 67bec61: target 3a5b on port 5434, read-only on, migrations 1–12, 49 relations, 6/6 expected views present, 9 master/auth functions, reconciliation 9/9 balanced, ROLLBACK. Gateway receivables_read absent as expected before migration 013. Effective ACL and runtime compatibility not yet verified.
 
 - [ ] 2026-12-26 — 3A.5C.4A.5A security view and role inventory script eba2f573976f6af630497e93c7a323351a7aab11; local execution pending. Catalog diagnostics only, not authenticated runtime acceptance.
+
+- 2026-12-26 — 3A.5C.4A.5A operator output for eba2f57: five security views false under postgres, ten candidate roles present with no superuser/createdb/createrole/bypassrls flags, manifest 1–12, receivables gateway absent, ROLLBACK. Inspect view definitions and identity predicates before interpreting false as ACL failure. Runtime acceptance pending.
