@@ -15,11 +15,12 @@ import {unifiedCustomerStage,unifiedCustomerDatabase} from './customer-target.js
 import {verifyCandidateRuntime} from './unified-candidate-runtime.js';
 
 // Opt-in only: reuse the existing synthetic fixture guard, role pools and cleanup.
-const browserAudit=process.argv.length===3&&process.argv[2]==='--customer-ui-browser';
-const unifiedCandidate=process.argv.length===3&&process.argv[2]==='--unified-candidate';
+const unifiedBrowser=process.argv.length===3&&process.argv[2]==='--unified-candidate-browser';
+const browserAudit=unifiedBrowser||(process.argv.length===3&&process.argv[2]==='--customer-ui-browser');
+const unifiedCandidate=unifiedBrowser||(process.argv.length===3&&process.argv[2]==='--unified-candidate');
 const customer=unifiedCandidate||browserAudit||(process.argv.length===3&&process.argv[2]==='--customer-ui');
 const unified=customer||(process.argv.length===3&&process.argv[2]==='--unified-http');
-const auditStage=unifiedCandidate?unifiedCustomerStage:browserAudit?'3A.4C':customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
+const auditStage=unifiedBrowser?'3A.5C.4A.8':unifiedCandidate?unifiedCustomerStage:browserAudit?'3A.4C':customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
 const {statusDatabase:previousDatabase,statusConfig,checkStatusDatabase,buildStatusServer}=customer?await import('./customer-status.js'):legacyStatus;
 
 const masterDatabase=unifiedCandidate?unifiedCustomerDatabase:previousDatabase;
@@ -126,6 +127,7 @@ try{
  expect(process.argv.length===2||unified,'UNKNOWN_MODE');
  if(inputError)throw inputError;
  expect(typeof adminSecret==='string'&&adminSecret.length>0,'MISSING_ADMIN');
+ if(unifiedBrowser){phase='browser preflight';const {launchCustomerBrowser}=await import('../../frontend/customer/browser-tools.mjs');const browser=await launchCustomerBrowser();await browser.close();phase='input';}
  client=new pg.Client(cfg);await client.connect();expect((await client.query('SELECT pg_try_advisory_lock(19071223,335) AS locked')).rows[0].locked,'AUDIT_ALREADY_RUNNING');await gate();
  if(unifiedCandidate){phase='runtime preflight';await verifyCandidateRuntime({passwords:unifiedInput.passwords,openPool:createPool});await legacyAcl();}
  phase='provision';await setup();committed=true;
@@ -268,7 +270,10 @@ try{
  if(browserAudit){
   phase='live browser PostgreSQL candidate';
   const {verifyCustomerBrowser}=await import('./verify-customer-browser.js');
-  await verifyCustomerBrowser({base,tag,village,otherVillage,users});
+  if(unifiedBrowser){
+   const {verifyBrowserStoredCustomer}=await import('./unified-browser-persistence.js');
+   await verifyCustomerBrowser({base,tag,village,otherVillage,users,stage:auditStage,verifyStored:checkpoint=>tx('READ ONLY',()=>verifyBrowserStoredCustomer({...checkpoint,tag,village,otherVillage,query:(sql,args)=>client.query(sql,args)}))});
+  }else await verifyCustomerBrowser({base,tag,village,otherVillage,users});
  }
  phase='token lifecycle';
  await request('/auth/login',401,{method:'POST',body:{username:users.OWNER.username,password:password()}});
@@ -314,5 +319,5 @@ try{
  for(const p of [apiPool,authPool,readPool,createPoolActual,editPool])if(p)await p.end().catch(()=>{passed=false;process.exitCode=1});
  if(committed)try{await cleanup();if(passed)log(14,unifiedCandidate?'synthetic partners/users inactive; existing runtime passwords reverified unchanged; audit retained':'synthetic partners/users inactive, all temporary passwords removed; audit retained');else console.log('PASS: failure cleanup verified; candidate may be resumed.');}catch{passed=false;process.exitCode=1;console.error('STOP: cleanup incomplete; candidate only; do not rerun until reviewed.');}
  if(client)await client.end().catch(()=>{passed=false;process.exitCode=1});
- if(passed)console.log('PASS: KOPRA '+auditStage+' '+(unified?'UNIFIED HTTP INTEGRATION':'MASTER SECURITY AUDIT')+' 14/14; legacy backend unchanged; no active test accounts');
+ if(passed)console.log('PASS: KOPRA '+auditStage+' '+(unifiedBrowser?'UNIFIED BROWSER AND HTTP INTEGRATION':unified?'UNIFIED HTTP INTEGRATION':'MASTER SECURITY AUDIT')+' 14/14; legacy backend unchanged; no active test accounts');
 }

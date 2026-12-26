@@ -25,3 +25,11 @@ test('unified audit CLI stops before opening database on invalid input and does 
  assert.match(r.stderr,/3A\.5C\.4A\.7 input \[INVALID_RUNTIME_INPUT\]/);
  assert.ok(!r.stderr.includes('SECRET-DONT-ECHO'));
 });
+
+test('unified browser CLI rejects invalid input before browser or database',()=>{
+ const cli=fileURLToPath(new URL('../src/verify-master-security.js',import.meta.url));
+ const r=spawnSync(process.execPath,[cli,'--unified-candidate-browser'],{input:'{"admin":"SECRET-DONT-ECHO"}',encoding:'utf8',timeout:5000});
+ assert.equal(r.status,1);
+ assert.match(r.stderr,/3A\.5C\.4A\.8 input \[INVALID_RUNTIME_INPUT\]/);
+ assert.ok(!r.stderr.includes('SECRET-DONT-ECHO'));
+});
