@@ -302,3 +302,6 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - ✅ 2026-12-26 11:27 — 3A.5C.3D (source contract and regression scope): operator PowerShell screenshot shows receivables-navigation.test.mjs 4/4 PASS (67.3144 ms), customer.test.mjs 10/10 PASS (462.6288 ms), zero failures/cancelled/skipped/todo. Navigation implementation 068f4d28, tests 00db450; exact checkout SHA not visible. Browser interaction and actual API/database integration remain pending. 3A.5C.3C demo navigation implemented, browser acceptance pending.
 
 - [ ] 2026-12-26 — 3A.5C.3E: preview server lacked receivables asset routes. External CSS 4346df7, JS 7d91f9a, HTML 14571b0, loopback asset registration 4727e29; existing CSP unchanged. Browser acceptance and post-change regression pending. No actual database integration.
+
+- 2026-12-26 — 3A.5C.3E: operator confirmed all seven browser checklist items; screenshots verify startup, demo login and list, final navigation screenshot absent. Post-change regression pending.
+- 2026-12-26 — 3A.5C.4A.1 source readiness audit documented in docs/3a5c-integration-readiness.md, commit 0a4c01d23a35225eaae5efd3e348abee987cceab. Common candidate identity, HTTP envelope and migration/ACL/runtime gates remain open. No live acceptance.
