@@ -56,7 +56,7 @@ REVOKE CREATE ON SCHEMA kopra FROM :"ro";
 GRANT EXECUTE ON FUNCTION kopra.receivables_read(bigint,bigint,text,integer,integer) TO :"rr";
 -- Fail closed if the dedicated runtime role has any unexpected effective privileges.
 SET LOCAL ROLE :"rr";
-DO $ BEGIN
+DO $$ BEGIN
  IF current_user<>current_database()||'_recv_read'
  OR NOT EXISTS(SELECT FROM pg_roles WHERE rolname=current_user AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication OR rolbypassrls))
  OR EXISTS(SELECT FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member OR r.oid=m.roleid WHERE r.rolname=current_user)
@@ -68,9 +68,9 @@ DO $ BEGIN
  OR NOT has_function_privilege(current_user,'kopra.receivables_read(bigint,bigint,text,integer,integer)','EXECUTE')
  OR EXISTS(SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='kopra' AND p.oid<>'kopra.receivables_read(bigint,bigint,text,integer,integer)'::regprocedure AND has_function_privilege(current_user,p.oid,'EXECUTE'))
  THEN RAISE EXCEPTION 'Receivables runtime ACL rejected'; END IF;
-END $;
+END $$;
 RESET ROLE;
-DO $ BEGIN
+DO $$ BEGIN
  IF NOT EXISTS(SELECT FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner
  WHERE p.oid='kopra.receivables_read(bigint,bigint,text,integer,integer)'::regprocedure
  AND p.prosecdef AND p.provolatile='s' AND r.rolname=current_database()||'_recv_owner'
@@ -79,7 +79,7 @@ DO $ BEGIN
  AND EXISTS(SELECT FROM unnest(p.proconfig) a WHERE replace(a,' ','')='search_path=pg_catalog,pg_temp')
  AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
  THEN RAISE EXCEPTION 'Receivables gateway owner ACL rejected'; END IF;
-END $;
+END $$;
 INSERT INTO kopra.migrations(version,name) VALUES(13,'candidate restricted receivables read gateway');
 -- Intentionally rollback until full projection and ACL acceptance are implemented.
 ROLLBACK;
