@@ -182,7 +182,18 @@ async function openDetail(id){
   $('modal-body').replaceChildren(list);
   const edit=button('Edit pelanggan','primary',()=>openForm(id));edit.disabled=!p.active;
   $('modal-actions').replaceChildren(button('Tutup','secondary',closeModal),edit);
+  if(d.kind==='PENGUMPUL'&&state.demo){
+   $('modal-actions').append(button('Lihat piutang (simulasi)','secondary',()=>openReceivablesPreview(id)));
+  }
  }catch(e){if(current(epoch))handleError(e,'modal-error');}
+}
+function openReceivablesPreview(id){
+ if(!state.demo||!validId(id))return;
+ const epoch=startModal('Piutang pelanggan — simulasi');if(epoch===null)return;
+ const notice=el('p','Preview menggunakan pengumpul contoh, bukan saldo pelanggan yang dipilih. API aktual belum aktif.','notice');
+ const link=el('a','Buka preview piutang','btn secondary');link.href='./receivables-preview.html';link.target='_blank';link.rel='noopener noreferrer';
+ $('modal-body').replaceChildren(notice,link);
+ $('modal-actions').replaceChildren(button('Kembali ke detail','secondary',()=>openDetail(id)),button('Tutup','secondary',closeModal));
 }
 async function openStatus(id){
  const epoch=startModal('Ubah status pelanggan');if(epoch===null)return;
