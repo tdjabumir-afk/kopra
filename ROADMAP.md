@@ -296,3 +296,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 2026-12-26 — 3A.5C.3A: isolated UI API client 03fc31a prepares summary, aging, card paths and response validation; injected authenticated GET transport only, not wired to existing UI. Tests and HTTP acceptance pending. Operator 11:21 screenshots show desktop preview and all-period three rows, aging indicators partially visible; filtered and mobile tests not verified. Migration 013 and live integration remain blocked.
 
 - [ ] 2026-12-26 — 3A.5C.3B: nine isolated API client contract tests added in 21ebeaf; exact bigint, monetary strings, summary/aging/card, noncollector, malformed responses, transport and errors. Operator Node execution pending; no live HTTP/database acceptance.
+
+- ✅ 2026-12-26 11:24 — 3A.5C.3B verified (unit contract scope): operator Windows PowerShell screenshot shows fast-forward to 8ba8ee9 and node --test frontend/customer/receivables-client.test.mjs: 9 tests, 9 pass, 0 fail/cancelled/skipped/todo, 70.1422 ms. Client 03fc31a, tests 21ebeaf. Live HTTP/database and active UI integration remain pending.
