@@ -109,6 +109,7 @@ export function createApi(fetcher=globalThis.fetch.bind(globalThis)){
   return data.user;
  };
  return {
+  async operationalInfo(){try{const h=await request('/api/v1/health',{auth:false});return h.mode==='unified-customer-operational'&&/^MS-AUDIT-[a-f0-9]{12}$/.test(h.scopeTag)?h.scopeTag:null;}catch{return null;}},
   async reviewInfo(){try{return (await request('/api/v1/health',{auth:false})).mode==='unified-customer-review';}catch{return false;}},
   async previewInfo(){try{return (await request('/preview/info',{auth:false})).demo===true;}catch{return false;}},
   async demoLogin(){return storeSession(await request('/preview/session',{method:'POST',auth:false}));},

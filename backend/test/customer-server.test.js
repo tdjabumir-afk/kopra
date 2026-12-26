@@ -248,3 +248,34 @@ test('manual review cannot retarget legacy or use ambiguous flags',async()=>{
   assert.equal(f.activity.length,0);
  }
 });
+
+test('operational mode requires exact candidate and rejects foreign record and village before mutation SQL',async t=>{
+ const settings={tag:'MS-AUDIT-123456abcdef',actorId:'9',villageIds:['10','11']};
+ for(const f of [{...fixture(),operationalScope:settings},{...unifiedFixture(),reviewReadOnly:true,operationalScope:settings}]){
+  await assert.rejects(buildCustomerServer(f));assert.equal(f.activity.length,0);
+ }
+ const f=unifiedFixture();f.operationalScope=settings;
+ const {hashPassword}=await import('../src/auth.js');
+ const password='Operational-test-123';
+ const user={id:'9',username:'test_ms_operational',name:'Synthetic',role_code:'OWNER',active:true,password_hash:await hashPassword(password)};
+ const other={...user,id:'8',username:'test_ms_foreign'};
+ const authConnect=f.pools.auth.connect;
+ f.pools.auth.connect=async()=>{const c=await authConnect();const query=c.query;c.query=async(sql,args)=>sql.includes('kopra.auth_lookup')?{rows:[user,other].filter(u=>u.username===args[0])}:query(sql,args);return c;};
+ const profileConnect=f.pools.edit.connect;
+ f.pools.edit.connect=async()=>{const c=await profileConnect();const query=c.query;c.query=async(sql,args)=>sql.includes('kopra.master_edit_snapshot')?{rows:[{data:{id:args[1],version:'1',code:'PTN-00001',name:'MS-AUDIT-000000000000 Foreign',kind:'PETANI',active:false,creditLimit:'0',hasPhone:false,hasBankAccount:false}}]}:query(sql,args);return c;};
+ const request=await withServer(t,f);
+ const h=(await request('/api/v1/health')).body;
+ assert.equal(h.mode,'unified-customer-operational');assert.equal(h.scopeTag,settings.tag);
+ const login=async username=>request('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username,password})});
+ assert.equal((await login(other.username)).status,403);
+ const session=await login(user.username);assert.equal(session.status,200);
+ const headers={Authorization:'Bearer '+session.body.token,'content-type':'application/json','idempotency-key':'88a31713-4104-41e0-8aac-6295de111111'};
+ f.activity.length=0;
+ for(const [method,path,body] of [
+  ['POST','/api/v1/partners',{kind:'PETANI',name:'Test',villageId:'12'}],
+  ['POST','/api/v1/partners',{kind:'PETANI',name:'MS-AUDIT-000000000000 Other'}],
+  ['PATCH','/api/v1/partners/7',{expectedVersion:'1',name:'Test'}],
+  ['PATCH','/api/v1/partners/7/status',{expectedVersion:'1',active:true}]
+ ])assert.equal((await request(path,{method,headers,body:JSON.stringify(body)})).status,403);
+ assert.ok(!f.activity.some(([key,sql])=>sql.includes('READ WRITE')||key==='create'||key==='status'));
+});

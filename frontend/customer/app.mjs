@@ -2,8 +2,9 @@ import {KINDS,createApi,errorMessage,formatRupiah,buildCreate,buildEdit,buildSta
 
 const $=id=>document.getElementById(id);
 const api=createApi();
-const state={user:null,demo:false,review:false,offset:0,limit:10,hasMore:false,filters:{},rows:[],listEpoch:0,listController:null,modalEpoch:0,busy:false};
+const state={user:null,demo:false,review:false,scopeTag:null,offset:0,limit:10,hasMore:false,filters:{},rows:[],listEpoch:0,listController:null,modalEpoch:0,busy:false};
 let toastTimer;
+const canMutate=p=>!state.review&&(!state.scopeTag||p?.name?.startsWith(state.scopeTag+' '));
 const el=(tag,text='',cls='')=>{const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
 const button=(text,cls,action)=>{const node=el('button',text,'btn '+cls);node.type='button';node.onclick=action;return node;};
 function setError(id,e){const box=$(id);box.textContent=e?typeof e==='string'?e:errorMessage(e):'';box.hidden=!e;}
@@ -21,10 +22,11 @@ function handleError(e,target){
 async function enter(user){
  state.user=user;$('account-name').textContent=user.name||user.username||'Akun KOPRA';$('account-role').textContent=user.role;
  $('account-initials').textContent=String(user.name||user.role).slice(0,2).toUpperCase();
- $('login').hidden=true;$('workspace').hidden=false;$('mode-label').hidden=!(state.demo||state.review);
+ $('login').hidden=true;$('workspace').hidden=false;$('mode-label').hidden=!(state.demo||state.review||state.scopeTag);
  if(state.review)$('mode-label').textContent='SANDBOX · HANYA BACA';
+ if(state.scopeTag)$('mode-label').textContent='SANDBOX · DATA UJI SAJA';
  $('add').disabled=state.review;
- $('side-mode').textContent=state.demo?'Pratinjau data contoh':state.review?'Pemeriksaan sandbox · hanya baca':'Server kandidat';
+ $('side-mode').textContent=state.demo?'Pratinjau data contoh':state.review?'Pemeriksaan sandbox · hanya baca':state.scopeTag?'Operasional sandbox · data uji':'Server kandidat';
  $('filters').reset();state.filters={};state.offset=0;await loadList();
 }
 async function login(demo){
@@ -55,8 +57,8 @@ function renderRows(){
   const loc=el('div',p.village||'Belum ditentukan');loc.className='location';if(p.island)loc.append(el('small',p.island));
   const actions=el('div','','actions');
   actions.append(button('Detail','secondary small',()=>openDetail(p.id)),button('Edit','secondary small',()=>openForm(p.id)),button(p.active?'Nonaktifkan':'Aktifkan',(p.active?'danger':'secondary')+' small',()=>openStatus(p.id)));
-  actions.querySelectorAll('button')[1].disabled=state.review||!p.active;
-  actions.querySelectorAll('button')[2].disabled=state.review;
+  actions.querySelectorAll('button')[1].disabled=!canMutate(p)||!p.active;
+  actions.querySelectorAll('button')[2].disabled=!canMutate(p);
   row.append(cell('Kode',p.code,'code'),cell('Nama',p.name,'name'),cell('Jenis',KINDS[p.kind]??p.kind),cell('Desa / pulau',loc),cell('Status',statusBadge(p.active)),cell('Aksi',actions));
   body.append(row);
  }
@@ -168,6 +170,7 @@ async function openForm(id){
   const [profileResult,catalog]=await Promise.all([id?api.profile(id):Promise.resolve(null),loadVillageCatalog(api)]);
   const profile=profileResult?.data??null;
   if(!current(epoch))return;
+  if(profile&&!canMutate(profile)){setError('modal-error','Data di luar sesi sandbox tidak dapat diubah.');return;}
   if(profile&&!profile.active){setError('modal-error','Pelanggan nonaktif. Aktifkan kembali sebelum mengedit.');return;}
   if(profile?.villageId&&!catalog.some(v=>v.id===profile.villageId)){setError('modal-error','Desa pelanggan tidak ditemukan dalam katalog. Segarkan data sebelum mengedit.');return;}
   drawForm(profile,epoch,catalog);
@@ -184,7 +187,7 @@ async function openDetail(id){
   detailItem(list,'Desa / pulau',[d.village,d.island].filter(Boolean).join(' / ')||'Belum ditentukan');
   detailItem(list,'Limit kulakan',formatRupiah(p.creditLimit));detailItem(list,'Telepon',p.hasPhone?'Tersimpan':'Belum diisi');detailItem(list,'Rekening bank',p.hasBankAccount?'Tersimpan':'Belum diisi');
   $('modal-body').replaceChildren(list);
-  const edit=button('Edit pelanggan','primary',()=>openForm(id));edit.disabled=state.review||!p.active;
+  const edit=button('Edit pelanggan','primary',()=>openForm(id));edit.disabled=!canMutate(p)||!p.active;
   $('modal-actions').replaceChildren(button('Tutup','secondary',closeModal),edit);
   if(d.kind==='PENGUMPUL'&&state.demo){
    $('modal-actions').append(button('Lihat piutang (simulasi)','secondary',()=>openReceivablesPreview(id)));
@@ -204,6 +207,7 @@ async function openStatus(id){
  const epoch=startModal('Ubah status pelanggan');if(epoch===null)return;
  try{
   const snapshot=(await api.status(id)).data;if(!current(epoch))return;
+  if(!canMutate(snapshot)){setError('modal-error','Data di luar sesi sandbox tidak dapat diubah.');return;}
   const payload=buildStatus(snapshot),activation=payload.active;
   $('modal-title').textContent=activation?'Aktifkan pelanggan':'Nonaktifkan pelanggan';
   const message=el('p','','confirm-text');message.append(document.createTextNode(activation?'Aktifkan kembali ':'Nonaktifkan '),el('strong',snapshot.name),document.createTextNode(' ('+snapshot.code+')?'));
@@ -222,7 +226,10 @@ async function openStatus(id){
 
 state.demo=await api.previewInfo();
 state.review=!state.demo&&await api.reviewInfo();
+state.scopeTag=!state.demo&&!state.review?await api.operationalInfo():null;
 $('demo-login').hidden=!state.demo;$('login-form').hidden=state.demo;
 if(state.demo){$('login').querySelector('.login-card>p').textContent='Pratinjau UI saja. Semua perubahan menggunakan data contoh dalam memori, bukan PostgreSQL.';}
 
 if(state.review){$('login').querySelector('.login-card>p').textContent='Pemeriksaan sandbox PostgreSQL · hanya baca. Gunakan akun sementara dari terminal.';}
+
+if(state.scopeTag){$('login').querySelector('.login-card>p').textContent='Operasional sandbox PostgreSQL. Gunakan akun sementara dan data simulasi saja.';}

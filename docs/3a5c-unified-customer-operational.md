@@ -1,0 +1,10 @@
+# 3A.5C.4A.10 — Operational customer UI (sandbox only)
+Implementation prepared; manual Windows acceptance pending. Do not start before the preceding review server has stopped with verified cleanup. The database safety gate and shared advisory lock refuse active or non-synthetic fixtures.
+From the feature checkout run:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-unified-customer-browser-3a5c.ps1 -Operational
+```
+Full .8 browser/HTTP/SQL regression and cleanup runs first. Enter existing sandbox credentials and a separate temporary UI password (12+ characters); no role passwords are changed.
+The operational session uses PostgreSQL 18 on 127.0.0.1:5434, database kopra_test_3a5b_20261226, manifest 1–12 and five restricted pools. It proves scoped create/edit/deactivate/reactivate via HTTP and independently reads stored name, village, version and status from PostgreSQL. It closes and starts a fresh HTTP server, rejects the previous token and rechecks the record with a fresh login. This is an HTTP server restart, not a PostgreSQL or machine restart.
+After READY, use http://127.0.0.1:3097/ and the temporary username printed in the terminal. The UI is marked SANDBOX · DATA UJI SAJA. Enter dummy customer names, contact details and limits only. The server automatically prefixes names with the current MS-AUDIT namespace (existing prefix retained on edit), restricts writes to current namespace and temporary OWNER, and allows only the two current synthetic villages or no village. Prior audit records may be read via search but cannot be changed; UI disables their buttons. No transactions, accounting or receivables 013.
+Manual acceptance: create a sample customer, search, read detail, edit, deactivate/reactivate, refresh and verify, logout. Send screenshots without password. Stop with the exact second-PowerShell stop-file command printed by the launcher (or 30-minute timeout); wait for final PASS and verified cleanup. Records remain as inactive audit fixtures; temporary contacts are cleared by existing cleanup. Do not force close or bypass cleanup. Production and legacy backend unchanged.

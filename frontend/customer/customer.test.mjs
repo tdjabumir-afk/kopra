@@ -129,3 +129,14 @@ test('manual review mode is explicit, never inferred from demo or unavailable he
  }
  assert.equal(await createApi(async()=>{throw Error('offline');}).reviewInfo(),false);
 });
+
+test('operational scope detected only for valid explicit sandbox health mode',async()=>{
+ for(const [mode,scopeTag,expected] of [
+  ['unified-customer-operational','MS-AUDIT-123456abcdef','MS-AUDIT-123456abcdef'],
+  ['unified-customer-operational','invalid',null],
+  ['unified-customer-candidate','MS-AUDIT-123456abcdef',null]
+ ]){
+  const api=createApi(async()=>new Response(JSON.stringify({ok:true,mode,scopeTag}),{status:200,headers:{'content-type':'application/json'}}));
+  assert.equal(await api.operationalInfo(),expected);
+ }
+});

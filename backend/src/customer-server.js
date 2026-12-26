@@ -10,6 +10,7 @@ import {parseVillageQuery,listVillages,checkVillageDatabase} from './village-cat
 import {serveCustomerAsset} from './customer-assets.js';
 import {customerTarget,unifiedCustomerStage} from './customer-target.js';
 import {checkUnifiedAuthPool} from './unified-candidate-runtime.js';
+import {createOperationalScope} from './operational-scope.js';
 
 const invalid=()=>Object.assign(Error('INVALID_REQUEST'),{status:400});
 async function body(req){
@@ -18,8 +19,10 @@ async function body(req){
  for await(const b of req){n+=b.length;if(n>8192)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});chunks.push(b)}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{throw invalid()}
 }
-export async function buildCustomerServer({pools,configs,candidate,now=Date.now,reviewReadOnly=false}){
+export async function buildCustomerServer({pools,configs,candidate,now=Date.now,reviewReadOnly=false,operationalScope}){
  if(reviewReadOnly!==false&&(reviewReadOnly!==true||candidate!==unifiedCustomerStage))throw Error("Manual review target rejected");
+ if(operationalScope!==undefined&&(reviewReadOnly||candidate!==unifiedCustomerStage))throw Error("Operational target rejected");
+ const scope=operationalScope===undefined?null:createOperationalScope(operationalScope);
  const target=customerTarget(candidate);
  const roles={read:'master_read',create:'master_create',edit:'master_edit',status:'master_status',auth:'auth'};
  if(Object.keys(pools??{}).length!==5||Object.keys(configs??{}).length!==5)throw Error('Unified target rejected');
@@ -58,12 +61,12 @@ export async function buildCustomerServer({pools,configs,candidate,now=Date.now,
    if(url.search&&!(['/api/v1/partners','/api/v1/villages'].includes(path)&&m==='GET'))throw invalid();
    if(path==='/api/v1/health'){
     if(m!=='GET')return allow(['GET']);
-    await check();return send(200,{ok:true,stage:candidate??'3A.4B',mode:reviewReadOnly?'unified-customer-review':candidate===unifiedCustomerStage?'unified-customer-candidate':'customer-candidate'});
+    await check();return send(200,{ok:true,stage:candidate??'3A.4B',mode:scope?'unified-customer-operational':reviewReadOnly?'unified-customer-review':candidate===unifiedCustomerStage?'unified-customer-candidate':'customer-candidate',...(scope?{scopeTag:scope.tag}:{})});
    }
    if(['/api/v1/auth/login','/api/v1/auth/me','/api/v1/auth/logout'].includes(path)){
     const method=path.endsWith('/me')?'GET':'POST';
     if(m!==method)return allow([method]);
-    if(path.endsWith('/login'))return send(200,{ok:true,...await auth.login(await body(req))});
+    if(path.endsWith('/login')){const session=await auth.login(await body(req));if(scope)scope.actor(session.user);return send(200,{ok:true,...session});}
     if(path.endsWith('/me'))return send(200,{ok:true,user:await auth.session(req.headers.authorization)});
     auth.logout(req.headers.authorization);return send(200,{ok:true});
    }
@@ -72,7 +75,9 @@ export async function buildCustomerServer({pools,configs,candidate,now=Date.now,
     const actor=await auth.session(req.headers.authorization);
     if(!['OWNER','ADMIN'].includes(actor.role))return reject(403,'FORBIDDEN');
     if(!validId(actor.id))return reject(401,'UNAUTHORIZED');
-    return send(200,{ok:true,...await listVillages(pools.read,configs.read,actor.id,parseVillageQuery(url.searchParams))});
+    if(scope)scope.actor(actor);
+    const q=parseVillageQuery(url.searchParams);if(scope)q.q=scope.tag;
+    return send(200,{ok:true,...await listVillages(pools.read,configs.read,actor.id,q)});
    }
    const match=/^\/api\/v1\/partners\/([^/]+)(?:\/(status|profile))?$/.exec(path);
    const collection=path==='/api/v1/partners';
@@ -84,11 +89,13 @@ export async function buildCustomerServer({pools,configs,candidate,now=Date.now,
    const actor=await auth.session(req.headers.authorization);
    if(!['OWNER','ADMIN'].includes(actor.role))return reject(403,'FORBIDDEN');
    if(!validId(actor.id))return reject(401,'UNAUTHORIZED');
+   if(scope)scope.actor(actor);
    if(reviewReadOnly&&m!=='GET')return reject(403,'FORBIDDEN');
    const a=actor.id,key=req.headers['idempotency-key'];
-   if(collection&&m==='GET')return send(200,{ok:true,...await listPartners(pools.read,configs.read,a,parsePartnerQuery(url.searchParams))});
+   if(collection&&m==='GET'){const q=parsePartnerQuery(url.searchParams);if(scope&&!q.q)q.q=scope.tag;return send(200,{ok:true,...await listPartners(pools.read,configs.read,a,q)});}
    if(collection){
-    action='create';const r=await createPartner(pools.create,configs.create,a,parseCreate(await body(req),key));
+    action='create';const p=parseCreate(await body(req),key);if(scope){p.name=scope.name(p.name);scope.village(p.villageId);}
+    const r=await createPartner(pools.create,configs.create,a,p);
     return send(r.replayed?200:201,{ok:true,...r});
    }
    if(m==='GET'){
@@ -96,7 +103,9 @@ export async function buildCustomerServer({pools,configs,candidate,now=Date.now,
     return data?send(200,{ok:true,data}):reject(404,'NOT_FOUND');
    }
    action=sub==='status'?'status':'edit';
-   const r=action==='status'?await setStatus(pools.status,configs.status,a,id,parseStatus(await body(req),key)):await editPartner(pools.edit,configs.edit,a,id,parseEdit(await body(req),key));
+   const p=action==='status'?parseStatus(await body(req),key):parseEdit(await body(req),key);
+   if(scope){scope.target(await getProfile(pools.edit,configs.edit,a,id));if(action==='edit'){if(Object.hasOwn(p.patch,'name'))p.patch.name=scope.name(p.patch.name);if(Object.hasOwn(p.patch,'villageId'))scope.village(p.patch.villageId);}}
+   const r=action==='status'?await setStatus(pools.status,configs.status,a,id,p):await editPartner(pools.edit,configs.edit,a,id,p);
    return send(200,{ok:true,...r});
   }catch(e){
    const statuses={400:'INVALID_REQUEST',401:'UNAUTHORIZED',403:'FORBIDDEN',413:'BODY_TOO_LARGE',429:'RATE_LIMIT'};

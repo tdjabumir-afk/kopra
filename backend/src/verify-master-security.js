@@ -16,13 +16,14 @@ import {verifyCandidateRuntime} from './unified-candidate-runtime.js';
 import {parseReviewInput,reviewPort,waitForReviewStop} from './manual-review.js';
 
 // Opt-in only: reuse the existing synthetic fixture guard, role pools and cleanup.
-const manualReview=process.argv.length===4&&process.argv[2]==='--unified-candidate-review';
+const operational=process.argv.length===4&&process.argv[2]==='--unified-candidate-operational';
+const manualReview=operational||(process.argv.length===4&&process.argv[2]==='--unified-candidate-review');
 const unifiedBrowser=process.argv.length===3&&process.argv[2]==='--unified-candidate-browser';
 const browserAudit=unifiedBrowser||(process.argv.length===3&&process.argv[2]==='--customer-ui-browser');
 const unifiedCandidate=manualReview||unifiedBrowser||(process.argv.length===3&&process.argv[2]==='--unified-candidate');
 const customer=unifiedCandidate||browserAudit||(process.argv.length===3&&process.argv[2]==='--customer-ui');
 const unified=customer||(process.argv.length===3&&process.argv[2]==='--unified-http');
-const auditStage=manualReview?'3A.5C.4A.9':unifiedBrowser?'3A.5C.4A.8':unifiedCandidate?unifiedCustomerStage:browserAudit?'3A.4C':customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
+const auditStage=operational?'3A.5C.4A.10':manualReview?'3A.5C.4A.9':unifiedBrowser?'3A.5C.4A.8':unifiedCandidate?unifiedCustomerStage:browserAudit?'3A.4C':customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
 const {statusDatabase:previousDatabase,statusConfig,checkStatusDatabase,buildStatusServer}=customer?await import('./customer-status.js'):legacyStatus;
 
 const masterDatabase=unifiedCandidate?unifiedCustomerDatabase:previousDatabase;
@@ -143,23 +144,56 @@ try{
   phase='manual review startup';
   const pools={read:readPool,create:createPoolActual,edit:editPool,status:apiPool,auth:authPool};
   const {buildCustomerServer}=await import('./customer-server.js');
-  server=await buildCustomerServer({pools,configs:unifiedInput.configs,candidate:unifiedCustomerStage,reviewReadOnly:true});
-  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(reviewPort,'127.0.0.1',resolve)});
-  base='http://127.0.0.1:'+reviewPort+'/api/v1';
+  const options={pools,configs:unifiedInput.configs,candidate:unifiedCustomerStage,...(operational?{operationalScope:{tag,actorId:users.OWNER.id,villageIds:[village,otherVillage]}}:{reviewReadOnly:true})};
+  const start=async()=>{server=await buildCustomerServer(options);
+   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(reviewPort,'127.0.0.1',resolve)});
+   base='http://127.0.0.1:'+reviewPort+'/api/v1';
+  };
+  await start();
   const health=await request('/health',200);
-  expect(health.mode==='unified-customer-review','REVIEW_MODE');
+  expect(health.mode===(operational?'unified-customer-operational':'unified-customer-review'),'REVIEW_MODE');
   const login=await request('/auth/login',200,{method:'POST',body:{username:users.OWNER.username,password:users.OWNER.password}});
   const token=login.token;
   await request('/partners',200,{token});
   await request('/partners/'+p1.id,200,{token});
   await request('/partners/'+p1.id+'/profile',200,{token});
   await request('/villages',200,{token});
+  if(operational){
+   phase='operational mutation and restart';
+   const old=await tx('READ ONLY',async()=> (await client.query("SELECT id,profile_version FROM kopra.partners WHERE left(name,$1)<>$2 ORDER BY id LIMIT 1",[tag.length,tag])).rows[0]);
+   const good={kind:'PETANI',name:'Restart proof',villageId:village};
+   await request('/partners',403,{method:'POST',token,key:randomUUID(),body:{...good,name:'MS-AUDIT-000000000000 Foreign'}});
+   if(old){
+    await request('/partners/'+old.id,403,{method:'PATCH',token,key:randomUUID(),body:{expectedVersion:old.profile_version,name:'Forbidden edit'}});
+    await request('/partners/'+old.id+'/status',403,{method:'PATCH',token,key:randomUUID(),body:{expectedVersion:old.profile_version,active:true}});
+   }
+   const created=(await request('/partners',201,{method:'POST',token,key:randomUUID(),body:good})).data;
+   expect(created.name===tag+' Restart proof','SCOPED_CREATE');
+   const before=(await request('/partners/'+created.id+'/profile',200,{token})).data;
+   const edited=(await request('/partners/'+created.id,200,{method:'PATCH',token,key:randomUUID(),body:{expectedVersion:before.version,name:'Restart verified',villageId:otherVillage}})).data;
+   const off=(await request('/partners/'+created.id+'/status',200,{method:'PATCH',token,key:randomUUID(),body:{expectedVersion:edited.version,active:false}})).data;
+   const on=(await request('/partners/'+created.id+'/status',200,{method:'PATCH',token,key:randomUUID(),body:{expectedVersion:off.version,active:true}})).data;
+   await tx('READ ONLY',async()=>{
+    const r=(await client.query('SELECT name,village_id,profile_version,active FROM kopra.partners WHERE id=$1',[created.id])).rows[0];
+    expect(r?.name===tag+' Restart verified'&&r.village_id===otherVillage&&r.profile_version===on.version&&r.active===true,'OPERATIONAL_SQL');
+   });
+   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+   // Fresh HTTP server and session; persistence is checked independently against PostgreSQL.
+   await start();
+   await request('/auth/me',401,{token});
+   const fresh=(await request('/auth/login',200,{method:'POST',body:{username:users.OWNER.username,password:users.OWNER.password}})).token;
+   const persisted=(await request('/partners/'+created.id+'/profile',200,{token:fresh})).data;
+   expect(persisted.name===tag+' Restart verified'&&persisted.villageId===otherVillage&&persisted.version===on.version&&persisted.active===true,'RESTART_PERSISTENCE');
+   await request('/auth/logout',200,{method:'POST',token:fresh});
+   console.log('PASS: scoped create/edit/deactivate/reactivate, direct PostgreSQL persistence and fresh HTTP server restart; cross-session writes denied');
+  }else{
   await request('/partners',403,{method:'POST',token,body:{}});
   await request('/partners/'+p1.id,403,{method:'PATCH',token,body:{}});
   await request('/partners/'+p1.id+'/status',403,{method:'PATCH',token,body:{}});
   await request('/auth/logout',200,{method:'POST',token});
+  }
   expect((await fetch('http://127.0.0.1:'+reviewPort+'/')).status===200,'REVIEW_UI');
-  console.log('READY: KOPRA 3A.5C.4A.9 sandbox read-only; http://127.0.0.1:'+reviewPort+'/');
+  console.log('READY: KOPRA '+auditStage+' sandbox '+(operational?'scoped writes':'read-only')+'; http://127.0.0.1:'+reviewPort+'/');
   console.log('Temporary username: '+users.OWNER.username+' (use your separate review password)');
   console.log('Stop within 30 minutes: create the stop file at '+process.argv[3]);
   phase='manual review session';
@@ -349,6 +383,6 @@ try{
  for(const p of [apiPool,authPool,readPool,createPoolActual,editPool])if(p)await p.end().catch(()=>{passed=false;process.exitCode=1});
  if(committed)try{await cleanup();if(passed&&manualReview)console.log('PASS: manual review fixtures inactive; runtime credentials reverified; audit retained');else if(passed)log(14,unifiedCandidate?'synthetic partners/users inactive; existing runtime passwords reverified unchanged; audit retained':'synthetic partners/users inactive, all temporary passwords removed; audit retained');else console.log('PASS: failure cleanup verified; candidate may be resumed.');}catch{passed=false;process.exitCode=1;console.error('STOP: cleanup incomplete; candidate only; do not rerun until reviewed.');}
  if(client)await client.end().catch(()=>{passed=false;process.exitCode=1});
- if(passed&&manualReview)console.log('PASS: KOPRA 3A.5C.4A.9 review server stopped and sandbox cleanup verified');
+ if(passed&&manualReview)console.log('PASS: KOPRA '+auditStage+' '+(operational?'operational':'review')+' server stopped and sandbox cleanup verified');
  else if(passed)console.log('PASS: KOPRA '+auditStage+' '+(unifiedBrowser?'UNIFIED BROWSER AND HTTP INTEGRATION':unified?'UNIFIED HTTP INTEGRATION':'MASTER SECURITY AUDIT')+' 14/14; legacy backend unchanged; no active test accounts');
 }
