@@ -311,3 +311,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 2026-12-26 — 3A.5C.4A.3 proposed common isolated target 3a5b, module gate inventory 64af0ba5b4e8060e29b485514f87b472879f67b0; source review only, live compatibility pending. Existing candidates preserved.
 
 - [ ] 2026-12-26 — 3A.5C.4A.4 read-only baseline inventory script 56510fda3024ef05da7155cb84dd3d1b57e25e0a; local PostgreSQL execution pending. No live acceptance.
+
+- ✅ 2026-12-26 — 3A.5C.4A.4 baseline inventory verified by operator psql output, script commit 56510fda, checkout last observed 67bec61: target 3a5b on port 5434, read-only on, migrations 1–12, 49 relations, 6/6 expected views present, 9 master/auth functions, reconciliation 9/9 balanced, ROLLBACK. Gateway receivables_read absent as expected before migration 013. Effective ACL and runtime compatibility not yet verified.
