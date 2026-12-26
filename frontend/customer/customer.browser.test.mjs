@@ -3,15 +3,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {createRequire} from 'node:module';
-const {chromium}=createRequire(import.meta.url)('playwright');
+import {launchCustomerBrowser,assertMobileLayout} from './browser-tools.mjs';
 import {createPreviewServer} from './preview.mjs';
 
 async function browserFixture(t,width,height){
  const server=createPreviewServer();server.listen(0,'127.0.0.1');await once(server,'listening');
  let browser;
  t.after(async()=>{if(browser)await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
- browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+ browser=await launchCustomerBrowser();
  const page=await browser.newPage({viewport:{width,height}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port);
@@ -44,16 +43,18 @@ test('desktop browser: pagination, search, create, detail, edit, status, obligat
  await page.getByRole('button',{name:'Tambah pelanggan'}).click();
  await page.locator('#modal-name').fill('Mitra Uji Browser');
  await page.locator('#modal-kind').selectOption('PENGUMPUL');
- await page.locator('#modal-villageId').selectOption('1');
+ assert.deepEqual(await page.locator('#modal-villageId').selectOption({label:'Marlasi / Aru'}),['1']);
  await page.locator('#modal-creditLimit').fill('9007199254740993');
  if(process.env.KOPRA_SCREENSHOT_DIR)await page.screenshot({path:process.env.KOPRA_SCREENSHOT_DIR+'/customer-form.png'});
  await page.getByRole('button',{name:'Simpan pelanggan'}).click();
  await page.locator('#rows tr').filter({hasText:'Mitra Uji Browser'}).waitFor();
  assert.equal(await page.locator('#rows tr').count(),1);
  await page.locator('#rows').getByRole('button',{name:'Edit',exact:true}).click();
+ assert.equal(await page.locator('#modal-villageId').inputValue(),'1');
+ assert.deepEqual(await page.locator('#modal-villageId').selectOption({label:'Kompani / Aru'}),['2']);
  await page.locator('#modal-name').fill('Mitra Uji Diedit');
  await page.getByRole('button',{name:'Simpan perubahan'}).click();
- await page.locator('#rows tr').filter({hasText:'Mitra Uji Diedit'}).waitFor();
+ await page.locator('#rows tr').filter({hasText:'Mitra Uji Diedit'}).getByText('Kompani',{exact:false}).waitFor();
  await page.locator('#rows').getByRole('button',{name:'Nonaktifkan',exact:true}).click();
  await page.locator('#modal').getByRole('button',{name:'Nonaktifkan',exact:true}).click();
  await page.locator('#rows .status.off').waitFor();
@@ -75,7 +76,14 @@ test('mobile browser: responsive list and dialog without horizontal page overflo
  if(process.env.KOPRA_SCREENSHOT_DIR)await page.screenshot({path:process.env.KOPRA_SCREENSHOT_DIR+'/customer-mobile.png',fullPage:true});
  await page.getByRole('button',{name:'Tambah pelanggan'}).click();
  await page.locator('#modal-name').waitFor();
- assert.equal(await page.evaluate(()=>document.querySelector('dialog').getBoundingClientRect().width<=innerWidth),true);
+ await assertMobileLayout(page);
+ await page.locator('#modal-name').fill('Mitra Contoh Marlasi');
+ await page.locator('#modal-kind').selectOption('PETANI');
+ await page.locator('#modal-villageId').selectOption({label:'Marlasi / Aru'});
+ await page.getByRole('button',{name:'Simpan pelanggan'}).click();
+ await page.locator('#modal-error').filter({hasText:'Data atau kunci permintaan bertentangan'}).waitFor();
+ await assertMobileLayout(page);
+ if(process.env.KOPRA_SCREENSHOT_DIR)await page.screenshot({path:process.env.KOPRA_SCREENSHOT_DIR+'/customer-mobile-error.png'});
  await page.locator('#modal').getByRole('button',{name:'Batal'}).click();
  assert.deepEqual(errors,[]);
 });

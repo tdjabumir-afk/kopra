@@ -11,9 +11,10 @@ import {buildUnifiedServer} from './unified-server.js';
 import {verifyUnifiedRoutes} from './verify-unified-routes.js';
 
 // Opt-in only: reuse the existing synthetic fixture guard, role pools and cleanup.
-const customer=process.argv.length===3&&process.argv[2]==='--customer-ui';
+const browserAudit=process.argv.length===3&&process.argv[2]==='--customer-ui-browser';
+const customer=browserAudit||(process.argv.length===3&&process.argv[2]==='--customer-ui');
 const unified=customer||(process.argv.length===3&&process.argv[2]==='--unified-http');
-const auditStage=customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
+const auditStage=browserAudit?'3A.4C':customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
 const {statusDatabase:masterDatabase,statusConfig,checkStatusDatabase,buildStatusServer}=customer?await import('./customer-status.js'):legacyStatus;
 
 const adminSecret=process.env.KOPRA_3A36_ADMIN;
@@ -245,6 +246,11 @@ try{
   phase='PostgreSQL village catalog and same-origin UI';
   const {verifyCustomerCatalog}=await import('./verify-customer-catalog.js');
   await verifyCustomerCatalog({request,tag,village,otherVillage,sessionByRole:Object.fromEntries(roles.map(role=>[role,users[role].token])),base});
+ }
+ if(browserAudit){
+  phase='live browser PostgreSQL candidate';
+  const {verifyCustomerBrowser}=await import('./verify-customer-browser.js');
+  await verifyCustomerBrowser({base,tag,village,otherVillage,users});
  }
  phase='token lifecycle';
  await request('/auth/login',401,{method:'POST',body:{username:users.OWNER.username,password:password()}});

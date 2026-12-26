@@ -51,3 +51,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-customer-inte
 ```
 
 The opt-in audit runs an ephemeral loopback same-origin server, tests the real five role pools, catalog authorization and selected village create/edit round trip, verifies the existing unified HTTP contract, then disables synthetic actors and clears temporary role passwords. It also runs legacy regression. It is not a permanent server launcher. Do not use real data, change legacy ports, or mark either gate verified without Windows output. General browser acceptance remains 3A.4C.
+
+
+## 3A.4C browser acceptance (Windows, candidate only)
+
+Playwright is test tooling, installed outside the repository; no package or production config changes:
+
+```powershell
+npm install --prefix "$env:LOCALAPPDATA\KOPRA-Browser-Test" --no-save --no-package-lock playwright@1.62.1
+```
+
+With an existing Chrome or Edge and PostgreSQL audit port 5434 running, from D:\PROJECT\KOPRA:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-customer-browser-3a4c.ps1
+```
+
+The runner stops before database access if the offline UI contract or actual desktop/mobile demo browser tests fail. Demo screenshots are stored only in LOCALAPPDATA (no credentials or real data). The live opt-in reuses the proven audit guard, five restricted pools, synthetic account lifecycle and cleanup. It opens the real candidate UI in isolated browser contexts, rejects KASIR, signs in OWNER and ADMIN, selects PostgreSQL village names, checks exact rupiah, duplicate and stale-version conflicts, status changes, mobile dialog and session logout. There is no persistent server launcher; no production data or passwords are used for browser login. The existing audit uses its saved encrypted admin credential to provision and remove test-only role credentials. Existing reports and RBAC are checked after cleanup. Review the demo screenshots and final PASS 3/3 output before merging to main.
