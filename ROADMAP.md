@@ -283,3 +283,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] Runtime login, persistent isolated migration, HTTP integration and full acceptance. 3A.5B remains incomplete; 3A.5C blocked.
 
 - ✅ 3A.5B.5A / 3A.5B.5B (unit scope): operator Windows screenshot 2026-12-26 11:02, npm test 93/93 PASS, 0 failures, 0 skipped, 13470.7742 ms. Adapter source 806079f and tests a25279c; exact checkout SHA not visible. Pure projection and pagination only; no live database or HTTP activation. 3A.5B.4 and 3A.5B.5C remain pending; feature branch only.
+
+- ✅ 3A.5B.5C (adapter unit scope only): operator Windows screenshot 2026-12-26 11:06, npm test 97/97 PASS, zero failures/skips, 13446.1008 ms. Source 991f611, tests 5f80b79; exact checkout SHA not visible. Mocked read-only transaction, identity rejection, authorization and rollback verified by suite; actual PostgreSQL runtime, migration 013 persistence, manifest/ACL gate and HTTP remain pending. No production activation. 3A.5B.5C overall remains incomplete.
