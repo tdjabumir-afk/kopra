@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([switch]$UnifiedHttp)
+param([switch]$UnifiedHttp,[switch]$CustomerUi)
+if($UnifiedHttp -and $CustomerUi){throw "Choose one audit mode."}
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $psql='C:\Program Files\PostgreSQL\18\bin\psql.exe'
@@ -34,10 +35,18 @@ try{
         $identity=(Invoke-Pg -PgArgs @('-d',$name,'-Atq','-c',$guard)) -join ''
         if($identity.Trim() -cne 'PASS'){throw 'Existing audit/candidate identity mismatch. No new database created.'}
     }
-    Write-Host 'PASS: prior five databases verified read-only; auditing existing isolated 3A.3.5 candidate only.' -ForegroundColor Green
+    if($CustomerUi){
+        $guard="BEGIN READ ONLY; SELECT CASE WHEN current_database()='kopra_test_3a35_20261225' AND current_user='postgres' AND inet_server_port()=5434 AND inet_server_addr()='127.0.0.1'::inet AND lower(replace(current_setting('data_directory'),chr(92),'/'))='d:/project/kopra-audit-pg18' AND current_setting('server_version_num')::int BETWEEN 180000 AND 189999 AND (SELECT array_agg(version ORDER BY version)::text FROM kopra.migrations)='{1,2,3,4,5,6,7,8,9,10,11}' THEN 'PASS' ELSE 'STOP' END; ROLLBACK;"
+        $identity=(Invoke-Pg -PgArgs @('-d','kopra_test_3a35_20261225','-Atq','-c',$guard)) -join ''
+        if($identity.Trim() -cne 'PASS'){throw 'Previous 3A.3.5 candidate identity mismatch.'}
+        Write-Host 'PASS: prior six databases verified read-only; auditing new 3A.4B candidate only.' -ForegroundColor Green
+    }else{
+        Write-Host 'PASS: prior five databases verified read-only; auditing existing isolated 3A.3.5 candidate only.' -ForegroundColor Green
+    }
     $env:KOPRA_3A36_ADMIN=$env:PGPASSWORD
     Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-    if($UnifiedHttp){& $node $test --unified-http}
+    if($CustomerUi){& $node $test --customer-ui}
+    elseif($UnifiedHttp){& $node $test --unified-http}
     else {& $node $test}
     if($LASTEXITCODE -ne 0){throw 'Master security audit failed. Send diagnostic output only; never share passwords.'}
 }finally{

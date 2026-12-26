@@ -1,4 +1,4 @@
-import {KINDS,createApi,errorMessage,formatRupiah,buildCreate,buildEdit,buildStatus,retryKeys,validId} from './client.mjs';
+import {KINDS,createApi,errorMessage,formatRupiah,buildCreate,buildEdit,buildStatus,retryKeys,validId,loadVillageCatalog} from './client.mjs';
 
 const $=id=>document.getElementById(id);
 const api=createApi();
@@ -123,19 +123,20 @@ function contactFields(form,key,label,hasValue,editing,limit){
  mode.node.onchange=()=>{value.wrap.hidden=mode.node.value!=='replace';value.node.required=mode.node.value==='replace';if(!value.node.required)value.node.value='';};
  form.append(mode.wrap,value.wrap);
 }
-function drawForm(profile,epoch){
+function drawForm(profile,epoch,catalog){
  const editing=!!profile,form=el('form','','formgrid');form.id='partner-form';
  const name=field('Nama pelanggan *','name',{value:profile?.name||'',required:true,maxLength:160});name.wrap.classList.add('full');
  const kind=field('Jenis pelanggan *','kind',{value:profile?.kind||'PETANI',options:Object.entries(KINDS),required:true});
  if(editing)kind.node.disabled=true;
- const village=field('ID desa (opsional)','villageId',{value:profile?.villageId??'',maxLength:19,inputMode:'numeric',help:'Gunakan ID desa yang diketahui. Pemilih desa menyusul saat API desa tersedia.'});
+ const villageOptions=[['','Belum ditentukan'],...catalog.map(v=>[v.id,v.name+(v.island?' / '+v.island:'')])];
+ const village=field('Desa / pulau (opsional)','villageId',{value:profile?.villageId??'',options:villageOptions,help:catalog.length?'Pilih nama desa dari katalog. ID disimpan otomatis.':'Katalog masih kosong. Pelanggan dapat disimpan tanpa desa.'});
  const limit=field('Limit kulakan (Rp)','creditLimit',{value:profile?.creditLimit||'0',inputMode:'numeric',maxLength:19,help:'Rupiah bulat, tanpa titik atau koma.'});
  limit.wrap.classList.add('full');limit.wrap.hidden=kind.node.value!=='PENGUMPUL';
  kind.node.onchange=()=>{limit.wrap.hidden=kind.node.value!=='PENGUMPUL';if(limit.wrap.hidden)limit.node.value='0';};
  form.append(name.wrap,kind.wrap,village.wrap,limit.wrap);
  const section=el('div','','form-section');section.append(el('h3','Kontak & rekening'),el('p',editing?'Nilai yang sudah tersimpan tidak ditampilkan. Pilih pertahankan, ganti, atau hapus.':'Opsional. Data tidak ditampilkan pada daftar pelanggan.','help'));form.append(section);
- contactFields(form,'phone','Telepon',profile?.hasPhone,editing,40);
- contactFields(form,'bankAccount','Rekening bank',profile?.hasBankAccount,editing,100);
+ contactFields(form,'phone','Nomor telepon',profile?.hasPhone,editing,40);
+ contactFields(form,'bankAccount','Nomor rekening bank',profile?.hasBankAccount,editing,100);
  const retry=retryKeys();
  form.onsubmit=async event=>{
   event.preventDefault();if(state.busy||!current(epoch))return;
@@ -160,10 +161,12 @@ function drawForm(profile,epoch){
 async function openForm(id){
  const epoch=startModal(id?'Edit pelanggan':'Tambah pelanggan');if(epoch===null)return;
  try{
-  const profile=id?(await api.profile(id)).data:null;
+  const [profileResult,catalog]=await Promise.all([id?api.profile(id):Promise.resolve(null),loadVillageCatalog(api)]);
+  const profile=profileResult?.data??null;
   if(!current(epoch))return;
   if(profile&&!profile.active){setError('modal-error','Pelanggan nonaktif. Aktifkan kembali sebelum mengedit.');return;}
-  drawForm(profile,epoch);
+  if(profile?.villageId&&!catalog.some(v=>v.id===profile.villageId)){setError('modal-error','Desa pelanggan tidak ditemukan dalam katalog. Segarkan data sebelum mengedit.');return;}
+  drawForm(profile,epoch,catalog);
  }catch(e){if(current(epoch))handleError(e,'modal-error');}
 }
 function detailItem(list,label,value){const div=el('div');div.append(el('dt',label),el('dd',String(value??'—')));list.append(div);}

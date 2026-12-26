@@ -5,14 +5,16 @@ import assert from 'node:assert/strict';
 import {randomBytes,pbkdf2Sync,createHmac,createHash} from 'node:crypto';
 import {createPool,readTransaction} from './db.js';
 import {createAuth,checkAuthDatabase,lookupUser,hashPassword} from './auth.js';
-import {statusDatabase as masterDatabase,statusConfig,checkStatusDatabase,buildStatusServer} from './partner-status.js';
+import * as legacyStatus from './partner-status.js';
 import {randomUUID} from 'node:crypto';
 import {buildUnifiedServer} from './unified-server.js';
 import {verifyUnifiedRoutes} from './verify-unified-routes.js';
 
 // Opt-in only: reuse the existing synthetic fixture guard, role pools and cleanup.
-const unified=process.argv.length===3&&process.argv[2]==='--unified-http';
-const auditStage=unified?'3A.3.7B':'3A.3.6';
+const customer=process.argv.length===3&&process.argv[2]==='--customer-ui';
+const unified=customer||(process.argv.length===3&&process.argv[2]==='--unified-http');
+const auditStage=customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
+const {statusDatabase:masterDatabase,statusConfig,checkStatusDatabase,buildStatusServer}=customer?await import('./customer-status.js'):legacyStatus;
 
 const adminSecret=process.env.KOPRA_3A36_ADMIN;
 delete process.env.KOPRA_3A36_ADMIN;
@@ -39,7 +41,7 @@ async function tx(mode,fn){
 async function gate(){
   await tx('READ ONLY',async()=>{
     const {rows:[r]}=await client.query("SELECT current_database() AS db,current_user AS role,inet_server_port() AS port,inet_server_addr()::text AS host,current_setting('data_directory') AS dir,current_setting('server_version_num')::int AS ver,(SELECT array_agg(version ORDER BY version)::text FROM kopra.migrations) AS migrations");
-    expect(r.db===masterDatabase&&r.role==='postgres'&&r.port===5434&&['127.0.0.1','127.0.0.1/32'].includes(r.host)&&r.dir.replaceAll('\\','/').toLowerCase()==='d:/project/kopra-audit-pg18'&&r.ver>=180000&&r.ver<190000&&r.migrations==='{1,2,3,4,5,6,7,8,9,10,11}','TARGET');
+    expect(r.db===masterDatabase&&r.role==='postgres'&&r.port===5434&&['127.0.0.1','127.0.0.1/32'].includes(r.host)&&r.dir.replaceAll('\\','/').toLowerCase()==='d:/project/kopra-audit-pg18'&&r.ver>=180000&&r.ver<190000&&r.migrations===(customer?'{1,2,3,4,5,6,7,8,9,10,11,12}':'{1,2,3,4,5,6,7,8,9,10,11}'),'TARGET');
     const {rows}=await client.query("SELECT rolname,rolpassword IS NULL AS unset FROM pg_authid WHERE rolname=ANY($1::text[])",[[masterRole,authRole,readRole,createRole,editRole]]);
     expect(rows.length===5&&rows.every(x=>x.unset===true),'ROLE_PASSWORD_ALREADY_SET');
     const {rows:[s]}=await client.query("SELECT NOT EXISTS(SELECT FROM kopra.users WHERE active OR left(username,8) <> 'test_ms_') AND NOT EXISTS(SELECT FROM kopra.partners WHERE active OR left(name,9) <> 'MS-AUDIT-') AND NOT EXISTS(SELECT FROM kopra.villages WHERE left(name,9) <> 'MS-AUDIT-') AND NOT EXISTS(SELECT FROM kopra.v_reconciliation WHERE difference IS DISTINCT FROM 0) AND NOT EXISTS(SELECT FROM kopra.advance_requests WHERE status IN ('PENDING','APPROVED') OR (status='DISBURSED' AND remaining<>0)) AND NOT EXISTS(SELECT FROM kopra.cash_transactions) AND NOT EXISTS(SELECT FROM kopra.purchases) AND NOT EXISTS(SELECT FROM kopra.sales) AND NOT EXISTS(SELECT FROM kopra.shifts) AS safe");
@@ -117,13 +119,14 @@ try{
  for(const [pool,view] of [[readPool,'v_master_read_security'],[createPoolActual,'v_master_create_security'],[editPool,'v_master_edit_security']])expect(await readTransaction(pool,async c=>(await c.query('SELECT passed FROM kopra.'+view)).rows[0].passed),'PRIOR_ACL');
  const p1=await createFixture('PETANI','Alpha'),p2=await createFixture('PENGUMPUL','Beta','9007199254740993'),p3=await createFixture('PEMBELI','Gamma','0',otherVillage);
  expect(new Set([p1.id,p2.id,p3.id]).size===3,'CREATE_REGRESSION');
- log(1,'isolated migration 1-11; five actual restricted role logins; previous create and finance pass');
+ log(1,'isolated migration 1-'+(customer?'12':'11')+'; five actual restricted role logins; previous create and finance pass');
  phase='HTTP health and login';
  if(unified){
   const pools={read:readPool,create:createPoolActual,edit:editPool,status:apiPool,auth:authPool};
   const identity=role=>({db:{host:'127.0.0.1',port:5434,database:masterDatabase,user:role}});
   const configs={read:identity(readRole),create:identity(createRole),edit:identity(editRole),status:identity(masterRole),auth:identity(authRole)};
-  server=await buildUnifiedServer({pools,configs,now:()=>clock});
+  const build=customer?(await import('./customer-server.js')).buildCustomerServer:buildUnifiedServer;
+  server=await build({pools,configs,now:()=>clock});
  }else server=buildStatusServer(apiPool,config,createAuth(username=>lookupUser(authPool,username),{now:()=>clock}),{onDiagnostic:d=>{lastDiagnostic=d;}});
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});base='http://127.0.0.1:'+server.address().port+'/api/v1';
  await request('/health',200);await profile(undefined,p1.id,401);await patch(undefined,p1.id,'1',{active:false},randomUUID(),401);
@@ -237,6 +240,11 @@ try{
   phase='unified HTTP routes';
   await verifyUnifiedRoutes({request,tag,village,anchor:p1.id,sessionByRole:Object.fromEntries(roles.map(role=>[role,users[role].token]))});
   console.log('PASS: unified HTTP RBAC, shared session, create/list/detail/profile, edit/status, replay/conflict, races and strict validation');
+ }
+ if(customer){
+  phase='PostgreSQL village catalog and same-origin UI';
+  const {verifyCustomerCatalog}=await import('./verify-customer-catalog.js');
+  await verifyCustomerCatalog({request,tag,village,otherVillage,sessionByRole:Object.fromEntries(roles.map(role=>[role,users[role].token])),base});
  }
  phase='token lifecycle';
  await request('/auth/login',401,{method:'POST',body:{username:users.OWNER.username,password:password()}});

@@ -17,7 +17,8 @@ const messages={
  UNIFIED_UNAVAILABLE:'Server kandidat belum tersedia. Coba lagi setelah koneksi pulih.',
  NETWORK_ERROR:'Koneksi terputus atau hasil penyimpanan belum diketahui. Jangan membuat permintaan baru; coba ulang dari formulir yang sama.',
  BODY_TOO_LARGE:'Isian terlalu panjang.',
- INVALID_RESPONSE:'Respons server tidak sesuai kontrak. Coba segarkan halaman.'
+ INVALID_RESPONSE:'Respons server tidak sesuai kontrak. Coba segarkan halaman.',
+ VILLAGE_CATALOG_UNAVAILABLE:'Daftar desa belum tersedia. Tutup formulir dan coba kembali.'
 };
 export function errorMessage(e){return e instanceof ApiError?(messages[e.code]??'Permintaan gagal. Silakan coba kembali.'):(e instanceof ValidationError?e.message:'Terjadi kesalahan. Silakan coba kembali.');}
 export class ValidationError extends Error {}
@@ -121,6 +122,10 @@ export function createApi(fetcher=globalThis.fetch.bind(globalThis)){
    }
    return request('/api/v1/partners?'+params.toString(),{signal});
   },
+  villages({q='',limit=100,offset=0}={}){
+   const params=new URLSearchParams({limit:String(limit),offset:String(offset)});if(q)params.set('q',q);
+   return request('/api/v1/villages?'+params.toString());
+  },
   detail:id=>request('/api/v1/partners/'+checkId(id)),
   profile:id=>request('/api/v1/partners/'+checkId(id)+'/profile'),
   status:id=>request('/api/v1/partners/'+checkId(id)+'/status'),
@@ -128,4 +133,20 @@ export function createApi(fetcher=globalThis.fetch.bind(globalThis)){
   edit:(id,body,key)=>request('/api/v1/partners/'+checkId(id),{method:'PATCH',body,key}),
   setStatus:(id,body,key)=>request('/api/v1/partners/'+checkId(id)+'/status',{method:'PATCH',body,key})
  };
+}
+
+// Fetch the complete bounded catalog, not only villages represented in the current partner page.
+export async function loadVillageCatalog(api){
+ const result=[],seen=new Set(),limit=100;
+ for(let offset=0;offset<10000;offset+=limit){
+  let r;
+  try{r=await api.villages({limit,offset});}catch(e){if(e instanceof ApiError&&e.status===401)throw e;throw new ApiError(e?.status??0,'VILLAGE_CATALOG_UNAVAILABLE');}
+  if(!Array.isArray(r.data)||r.page?.limit!==limit||r.page?.offset!==offset||typeof r.page?.hasMore!=='boolean'||r.data.length>limit||(r.page.hasMore&&r.data.length!==limit))throw new ApiError(0,'INVALID_RESPONSE');
+  for(const v of r.data){
+   if(!validId(v?.id)||typeof v.name!=='string'||!v.name.trim()||typeof v.island!=='string'||seen.has(v.id))throw new ApiError(0,'INVALID_RESPONSE');
+   seen.add(v.id);result.push({id:v.id,name:v.name,island:v.island});
+  }
+  if(!r.page.hasMore)return result.sort((a,b)=>a.name.localeCompare(b.name,'id')||a.island.localeCompare(b.island,'id')||(BigInt(a.id)<BigInt(b.id)?-1:1));
+ }
+ throw new ApiError(0,'VILLAGE_CATALOG_UNAVAILABLE');
 }

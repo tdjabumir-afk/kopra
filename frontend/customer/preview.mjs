@@ -8,6 +8,7 @@ import {parsePartnerQuery,validId} from '../../backend/src/unified-read.js';
 import {parseCreate} from '../../backend/src/unified-create.js';
 import {parseEdit} from '../../backend/src/unified-edit.js';
 import {parseStatus} from '../../backend/src/partner-status.js';
+import {parseVillageQuery} from '../../backend/src/village-catalog.js';
 
 const PREVIEW_PORT=3096;
 const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/index.html',['index.html','text/html; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']],['/app.mjs',['app.mjs','text/javascript; charset=utf-8']],['/client.mjs',['client.mjs','text/javascript; charset=utf-8']]]);
@@ -61,6 +62,12 @@ export function createPreviewServer(){
    if(!sessions.has(token))return reject(401,'UNAUTHORIZED');
    if(path==='/api/v1/auth/me'&&m==='GET')return send(200,{ok:true,user});
    if(path==='/api/v1/auth/logout'&&m==='POST'){sessions.delete(token);return send(200,{ok:true});}
+   if(path==='/api/v1/villages'){
+    if(m!=='GET')return reject(405,'METHOD_NOT_ALLOWED');
+    const q=parseVillageQuery(url.searchParams);
+    const found=Object.entries(villages).map(([id,[name,island]])=>({id,name,island})).filter(v=>!q.q||normalize(v.name+' '+v.island).includes(normalize(q.q)));
+    return send(200,{ok:true,data:found.slice(q.offset,q.offset+q.limit),page:{limit:q.limit,offset:q.offset,hasMore:found.length>q.offset+q.limit}});
+   }
    const match=/^\/api\/v1\/partners\/([^/]+)(?:\/(profile|status))?$/.exec(path),collection=path==='/api/v1/partners';
    if(!match&&!collection)return reject(404,'NOT_FOUND');
    const id=match?.[1],sub=match?.[2];

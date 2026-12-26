@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
-import {buildCreate,buildEdit,buildStatus,createApi,retryKeys,formatRupiah,validId,validMoney} from './client.mjs';
+import {buildCreate,buildEdit,buildStatus,createApi,retryKeys,formatRupiah,validId,validMoney,loadVillageCatalog} from './client.mjs';
 import {createPreviewServer} from './preview.mjs';
 import {parseCreate} from '../../backend/src/unified-create.js';
 import {parseEdit} from '../../backend/src/unified-edit.js';
@@ -62,7 +62,9 @@ test('preview is isolated, no auth then demo session and logout revoke',async t=
 });
 test('preview client lifecycle create/read/replay/conflict/edit/status and protected obligation',async t=>{
  const {api}=await preview(t);await api.demoLogin();
- const payload=buildCreate({...fields,name:'Mitra Test Browser',villageId:'1'}),key=randomUUID();
+ const catalog=await loadVillageCatalog(api);
+ const selected=catalog.find(v=>v.name==='Marlasi');assert.equal(selected.id,'1');
+ const payload=buildCreate({...fields,name:'Mitra Test Browser',villageId:selected.id}),key=randomUUID();
  const first=await api.create(payload,key);
  assert.equal(first.replayed,false);assert.equal((await api.create(payload,key)).data.id,first.data.id);
  await assert.rejects(api.create({...payload,name:'Nama lain'},key),{code:'REQUEST_CONFLICT'});
@@ -94,4 +96,23 @@ test('real login client sends same-origin auth request and rejects/logs out unau
  assert.equal(calls[0].path,'/api/v1/auth/login');assert.equal(calls[0].options.headers.Authorization,undefined);
  assert.equal(calls[1].path,'/api/v1/auth/logout');assert.equal(calls[1].options.headers.Authorization,'Bearer fixture-session');
  await assert.rejects(api.list(),{status:401});assert.equal(calls.at(-1).options.headers.Authorization,undefined);
+});
+
+test('village catalog requires session, exposes names and exact IDs only, supports search',async t=>{
+ const {api}=await preview(t);
+ await assert.rejects(api.villages(),{status:401});
+ await api.demoLogin();
+ const catalog=await loadVillageCatalog(api);
+ assert.deepEqual(catalog.map(v=>v.name),['Batu Goyang','Kompani','Marlasi']);
+ assert.deepEqual((await api.villages({q:'kompani'})).data,[{id:'2',name:'Kompani',island:'Aru'}]);
+ await api.logout();await assert.rejects(api.villages(),{status:401});
+});
+test('village pagination preserves exact IDs, rejects broken or duplicate pages',async()=>{
+ const first=Array.from({length:100},(_,i)=>({id:String(9007199254740993n+BigInt(i)),name:'Desa '+i,island:'Aru'}));
+ const last={id:'9223372036854775807',name:'Akhir',island:'Aru'};
+ const api={villages:async({offset,limit})=>({data:offset?[last]:first,page:{limit,offset,hasMore:!offset}})};
+ const catalog=await loadVillageCatalog(api);
+ assert.equal(catalog.length,101);assert.equal(catalog[0].id,last.id);
+ await assert.rejects(loadVillageCatalog({villages:async({offset,limit})=>({data:offset?[first[0]]:first,page:{limit,offset,hasMore:!offset}})}),{code:'INVALID_RESPONSE'});
+ await assert.rejects(loadVillageCatalog({villages:async()=>({data:[],page:{limit:100,offset:0,hasMore:true}})}),{code:'INVALID_RESPONSE'});
 });

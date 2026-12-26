@@ -44,7 +44,7 @@ test('desktop browser: pagination, search, create, detail, edit, status, obligat
  await page.getByRole('button',{name:'Tambah pelanggan'}).click();
  await page.locator('#modal-name').fill('Mitra Uji Browser');
  await page.locator('#modal-kind').selectOption('PENGUMPUL');
- await page.locator('#modal-villageId').fill('1');
+ await page.locator('#modal-villageId').selectOption('1');
  await page.locator('#modal-creditLimit').fill('9007199254740993');
  if(process.env.KOPRA_SCREENSHOT_DIR)await page.screenshot({path:process.env.KOPRA_SCREENSHOT_DIR+'/customer-form.png'});
  await page.getByRole('button',{name:'Simpan pelanggan'}).click();
