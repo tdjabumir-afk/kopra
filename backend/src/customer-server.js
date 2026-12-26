@@ -4,10 +4,12 @@ import {randomUUID} from 'node:crypto';
 import {validId,parsePartnerQuery,listPartners,partnerDetail,checkMasterDatabase} from './customer-read.js';
 import {parseCreate,createPartner,checkCreateDatabase} from './customer-create.js';
 import {parseEdit,getProfile,editPartner,checkEditDatabase} from './customer-edit.js';
-import {parseStatus,getStatus,setStatus,checkStatusDatabase,statusDatabase} from './customer-status.js';
+import {parseStatus,getStatus,setStatus,checkStatusDatabase} from './customer-status.js';
 import {checkAuthDatabase,createAuth,lookupUser} from './auth.js';
 import {parseVillageQuery,listVillages,checkVillageDatabase} from './village-catalog.js';
 import {serveCustomerAsset} from './customer-assets.js';
+import {customerTarget,unifiedCustomerStage} from './customer-target.js';
+import {checkUnifiedAuthPool} from './unified-candidate-runtime.js';
 
 const invalid=()=>Object.assign(Error('INVALID_REQUEST'),{status:400});
 async function body(req){
@@ -16,20 +18,26 @@ async function body(req){
  for await(const b of req){n+=b.length;if(n>8192)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});chunks.push(b)}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{throw invalid()}
 }
-export async function buildCustomerServer({pools,configs,now=Date.now}){
+export async function buildCustomerServer({pools,configs,candidate,now=Date.now}){
+ const target=customerTarget(candidate);
  const roles={read:'master_read',create:'master_create',edit:'master_edit',status:'master_status',auth:'auth'};
+ if(Object.keys(pools??{}).length!==5||Object.keys(configs??{}).length!==5)throw Error('Unified target rejected');
  for(const [k,suffix] of Object.entries(roles)){
   const d=configs[k]?.db;
-  if(!pools[k]||d?.host!=='127.0.0.1'||d.port!==5434||d.database!==statusDatabase||d.user!==statusDatabase+'_'+suffix)throw Error('Unified target rejected');
+  if(!pools[k]||configs[k]?.candidate!==candidate||d?.host!=='127.0.0.1'||d.port!==5434||d.database!==target||d.user!==target+'_'+suffix)throw Error('Unified target rejected');
  }
  if(new Set(Object.values(pools)).size!==5)throw Error('Distinct pools required');
+ // Snapshot the validated identities so callers cannot retarget a running server.
+ pools={...pools};
+ configs=Object.fromEntries(Object.entries(configs).map(([key,config])=>[key,{candidate:config.candidate,db:{...config.db}}]));
  const check=async()=>{
   await checkMasterDatabase(pools.read,configs.read);
   await checkVillageDatabase(pools.read,configs.read);
   await checkCreateDatabase(pools.create,configs.create);
   await checkEditDatabase(pools.edit,configs.edit);
   await checkStatusDatabase(pools.status,configs.status);
-  if(!await checkAuthDatabase(pools.auth,{authDb:configs.auth.db}))throw Error('Auth gate failed');
+  if(candidate===unifiedCustomerStage)await checkUnifiedAuthPool(pools.auth,configs.auth);
+  else if(!await checkAuthDatabase(pools.auth,{authDb:configs.auth.db}))throw Error('Auth gate failed');
  };
  await check();
  const auth=createAuth(username=>lookupUser(pools.auth,username),{now});
@@ -49,7 +57,7 @@ export async function buildCustomerServer({pools,configs,now=Date.now}){
    if(url.search&&!(['/api/v1/partners','/api/v1/villages'].includes(path)&&m==='GET'))throw invalid();
    if(path==='/api/v1/health'){
     if(m!=='GET')return allow(['GET']);
-    await check();return send(200,{ok:true,stage:'3A.4B',mode:'customer-candidate'});
+    await check();return send(200,{ok:true,stage:candidate??'3A.4B',mode:candidate===unifiedCustomerStage?'unified-customer-candidate':'customer-candidate'});
    }
    if(['/api/v1/auth/login','/api/v1/auth/me','/api/v1/auth/logout'].includes(path)){
     const method=path.endsWith('/me')?'GET':'POST';

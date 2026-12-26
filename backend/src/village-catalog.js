@@ -1,5 +1,6 @@
 // 3A.4B candidate-only read gateway. No direct table access and no write operations.
 import {readTransaction} from './db.js';
+import {customerTarget} from './customer-target.js';
 import {validId} from './unified-read.js';
 export const villageDatabase='kopra_test_3a4b_20261226';
 const invalid=()=>Object.assign(Error('INVALID_QUERY'),{status:400,code:'INVALID_QUERY'});
@@ -11,8 +12,8 @@ export function parseVillageQuery(params){
 }
 async function gate(c,config){
  const {rows:[r]}=await c.query("SELECT current_database() AS db,current_user AS role,session_user AS session_role,inet_server_port() AS port,inet_server_addr()::text AS host,current_setting('server_version_num')::int AS version,current_setting('transaction_read_only') AS ro,migrations,passed FROM kopra.v_master_read_security");
- const d=config?.db,role=villageDatabase+'_master_read';
- if(d?.host!=='127.0.0.1'||d.port!==5434||d.database!==villageDatabase||d.user!==role||!r||r.db!==villageDatabase||r.role!==role||r.session_role!==role||r.port!==5434||!['127.0.0.1','127.0.0.1/32'].includes(r.host)||!Number.isInteger(r.version)||r.version<180000||r.version>=190000||r.ro!=='on'||r.passed!==true||!Array.isArray(r.migrations)||r.migrations.length!==12||r.migrations.some((v,i)=>v!==i+1))throw Error('Village candidate gate failed');
+ const d=config?.db,target=customerTarget(config?.candidate),role=target+'_master_read';
+ if(d?.host!=='127.0.0.1'||d.port!==5434||d.database!==target||d.user!==role||!r||r.db!==target||r.role!==role||r.session_role!==role||r.port!==5434||!['127.0.0.1','127.0.0.1/32'].includes(r.host)||!Number.isInteger(r.version)||r.version<180000||r.version>=190000||r.ro!=='on'||r.passed!==true||!Array.isArray(r.migrations)||r.migrations.length!==12||r.migrations.some((v,i)=>v!==i+1))throw Error('Village candidate gate failed');
 }
 export const checkVillageDatabase=(pool,config)=>readTransaction(pool,c=>gate(c,config));
 export async function listVillages(pool,config,actor,query){

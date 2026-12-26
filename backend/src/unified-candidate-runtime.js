@@ -33,6 +33,12 @@ async function verifyPool(pool,key,config){
  }
 }
 
+// Reuse the already verified full auth identity gate at unified server startup/health.
+export async function checkUnifiedAuthPool(pool,config){
+ const d=config?.db;
+ if(d?.host!=='127.0.0.1'||d.port!==5434||d.database!==database||d.user!==database+'_auth')throw Error('Candidate gate failed');
+ await verifyPool(pool,'auth',config);
+}
 export async function verifyCandidateRuntime({passwords,openPool}){
  const configs=buildCandidateConfigs(passwords);
  const verified=[];

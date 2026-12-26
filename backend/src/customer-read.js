@@ -4,6 +4,7 @@
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {readTransaction} from './db.js';
+import {customerTarget} from './customer-target.js';
 
 export const masterDatabase='kopra_test_3a4b_20261226';
 export function masterReadConfig({masterPassword,authPassword}){
@@ -24,8 +25,9 @@ export function parsePartnerQuery(params){
   return {q:q||null,kind,villageId,active:active===null?null:active==='true',limit:Number(l),offset:Number(o)};
 }
 async function masterGate(c,config){
-  const {rows:[r]}=await c.query("SELECT current_database() AS db,current_user AS role,session_user AS session_role,inet_server_port() AS port,current_setting('server_version_num')::int AS version,current_setting('transaction_read_only') AS ro,migrations,passed FROM kopra.v_master_read_security");
-  if(!r||config.db.database!==masterDatabase||config.db.user!==masterDatabase+'_master_read'||config.db.host!=='127.0.0.1'||config.db.port!==5434||r.db!==masterDatabase||r.role!==config.db.user||r.session_role!==config.db.user||r.port!==5434||!Number.isInteger(r.version)||r.version<180000||r.version>=190000||r.ro!=='on'||r.passed!==true||!Array.isArray(r.migrations)||r.migrations.length!==12||r.migrations.some((v,i)=>v!==i+1))throw Object.assign(Error('Master database gate failed'),{code:'MASTER_NOT_READY'});
+  const target=customerTarget(config.candidate);
+  const {rows:[r]}=await c.query("SELECT current_database() AS db,current_user AS role,session_user AS session_role,inet_server_port() AS port,inet_server_addr()::text AS host,current_setting('server_version_num')::int AS version,current_setting('transaction_read_only') AS ro,migrations,passed FROM kopra.v_master_read_security");
+  if(!r||config.db.database!==target||config.db.user!==target+'_master_read'||config.db.host!=='127.0.0.1'||config.db.port!==5434||r.db!==target||r.role!==config.db.user||r.session_role!==config.db.user||r.port!==5434||!['127.0.0.1','127.0.0.1/32'].includes(r.host)||!Number.isInteger(r.version)||r.version<180000||r.version>=190000||r.ro!=='on'||r.passed!==true||!Array.isArray(r.migrations)||r.migrations.length!==12||r.migrations.some((v,i)=>v!==i+1))throw Object.assign(Error('Master database gate failed'),{code:'MASTER_NOT_READY'});
 }
 export const checkMasterDatabase=(pool,config)=>readTransaction(pool,c=>masterGate(c,config));
 const publicRow=r=>({id:String(r.id),code:r.code,name:r.name,kind:r.kind,villageId:r.village_id===null?null:String(r.village_id),village:r.village,island:r.island,active:r.active});

@@ -162,3 +162,61 @@ test('same-origin allowlist serves actual UI, never exposes demo endpoints or fi
  assert.equal((await fetch(base+'/api/v1/villages',{method:'POST'})).status,405);
  assert.equal((await fetch(base+'/api/v1/villages',{headers:{Origin:'http://example.invalid'}})).status,403);
 });
+
+// Unified candidate is an explicit opt-in; the original 3A.4B fixture stays the default.
+function unifiedFixture(){
+ const f=fixture();
+ const target='kopra_test_3a5b_20261226';
+ f.candidate='3A.5C.4A.7';
+ for(const [k,s] of Object.entries(roleSuffixes)){
+  f.configs[k].candidate=f.candidate;
+  Object.assign(f.configs[k].db,{database:target,user:target+'_'+s});
+  Object.assign(f.rows[k],{db:target,database:target,role:target+'_'+s,session_role:target+'_'+s});
+ }
+ return f;
+}
+test('explicit unified customer mode starts on only 3a5b with health and no receivables service',async t=>{
+ const f=unifiedFixture();
+ const request=await withServer(t,f);
+ const h=await request('/api/v1/health');
+ assert.equal(h.status,200);
+ assert.equal(h.body.stage,'3A.5C.4A.7');
+ assert.equal(h.body.mode,'unified-customer-candidate');
+ const missing=await request('/api/v1/partners/1/receivables/summary');
+ assert.equal(missing.status,404);
+});
+test('no implicit retargeting, mixed candidate, unknown mode or other database',async()=>{
+ for(const change of [
+  f=>delete f.candidate,
+  f=>delete f.configs.read.candidate,
+  f=>f.candidate='unknown',
+  f=>Object.assign(f.configs.edit.db,{database:statusDatabase,user:statusDatabase+'_master_edit'}),
+  f=>f.configs.auth.db.user='postgres',
+  f=>f.pools.extra={},
+  f=>f.configs.extra={}
+ ]){
+  const f=unifiedFixture();change(f);
+  await assert.rejects(buildCustomerServer(f));
+  assert.equal(f.activity.length,0);
+ }
+});
+test('unified candidate rechecks all master manifests and auth host and version at startup and health',async t=>{
+ for(const key of ['read','create','edit','status']){
+  const f=unifiedFixture();f.rows[key].migrations.push(13);
+  await assert.rejects(buildCustomerServer(f));
+ }
+ for(const [key,value] of [['host','192.0.2.1'],['version',170000]]){
+  const f=unifiedFixture();f.rows.auth[key]=value;
+  await assert.rejects(buildCustomerServer(f));
+ }
+ const f=unifiedFixture();const request=await withServer(t,f);
+ f.rows.auth.passed=false;
+ assert.equal((await request('/api/v1/health')).status,503);
+});
+test('unified candidate denies anonymous writes before accessing pools',async t=>{
+ const f=unifiedFixture(),request=await withServer(t,f);
+ f.activity.length=0;
+ for(const [method,path] of [['POST','/api/v1/partners'],['PATCH','/api/v1/partners/1'],['PATCH','/api/v1/partners/1/status']])
+  assert.equal((await request(path,{method})).status,401);
+ assert.deepEqual(f.activity,[]);
+});

@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {validId} from './master-read.js';
 import {readTransaction} from './db.js';
+import {customerTarget} from './customer-target.js';
 export const editDatabase='kopra_test_3a4b_20261226';
 const role=editDatabase+'_master_edit';
 const err=(status,code)=>Object.assign(Error(code),{status,code});
@@ -33,8 +34,9 @@ export function parseEdit(body,key){
  return {key:key.toLowerCase(),version:body.expectedVersion,patch};
 }
 async function gate(c,config,mode){
+ const target=customerTarget(config.candidate),role=target+'_master_edit';
  const {rows:[r]}=await c.query("SELECT current_database() AS db,current_user AS role,session_user AS session_role,inet_server_port() AS port,inet_server_addr()::text AS host,current_setting('server_version_num')::int AS version,current_setting('transaction_read_only') AS ro,migrations,passed FROM kopra.v_master_edit_security");
- if(config.db.host!=='127.0.0.1'||config.db.port!==5434||config.db.database!==editDatabase||config.db.user!==role||!r||r.db!==editDatabase||r.role!==role||r.session_role!==role||r.port!==5434||!['127.0.0.1','127.0.0.1/32'].includes(r.host)||!Number.isInteger(r.version)||r.version<180000||r.version>=190000||r.ro!==mode||r.passed!==true||!Array.isArray(r.migrations)||r.migrations.length!==12||r.migrations.some((n,i)=>n!==i+1))throw Error('Candidate gate failed');
+ if(config.db.host!=='127.0.0.1'||config.db.port!==5434||config.db.database!==target||config.db.user!==role||!r||r.db!==target||r.role!==role||r.session_role!==role||r.port!==5434||!['127.0.0.1','127.0.0.1/32'].includes(r.host)||!Number.isInteger(r.version)||r.version<180000||r.version>=190000||r.ro!==mode||r.passed!==true||!Array.isArray(r.migrations)||r.migrations.length!==12||r.migrations.some((n,i)=>n!==i+1))throw Error('Candidate gate failed');
 }
 export const checkEditDatabase=(pool,cfg)=>readTransaction(pool,c=>gate(c,cfg,'on'));
 function publicProfile(d){
