@@ -22,10 +22,10 @@ GRANT USAGE ON SCHEMA kopra TO :"rr",:"ro";
 GRANT SELECT(id,active,role_code) ON kopra.users TO :"ro";
 GRANT SELECT(id,kind) ON kopra.partners TO :"ro";
 GRANT SELECT(id,credit_limit,disbursed,repaid,outstanding,pending,available_limit) ON kopra.v_kulakan_balances TO :"ro";
-GRANT SELECT(partner_id,current_amount,overdue_31_60,outstanding) ON kopra.v_kulakan_aging TO :"ro";
-GRANT SELECT(id,partner_id,amount,running_balance) ON kopra.v_kulakan_card TO :"ro";
+GRANT SELECT(partner_id,current_amount,overdue_1_30,overdue_31_60,overdue_61_90,overdue_over_90,outstanding) ON kopra.v_kulakan_aging TO :"ro";
+GRANT SELECT(id,partner_id,advance_id,kind,reference,amount,created_at,running_balance) ON kopra.v_kulakan_card TO :"ro";
 GRANT CREATE ON SCHEMA kopra TO :"ro";
--- Draft: aging projection and card metadata require full view definition review before acceptance.
+-- Projection columns confirmed by operator read-only preflight; ACL acceptance remains pending.
 CREATE FUNCTION kopra.receivables_read(p_actor bigint,p_partner bigint,p_kind text,p_limit integer,p_offset integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE result jsonb; partner_kind text;
@@ -42,11 +42,11 @@ BEGIN
  SELECT jsonb_build_object('creditLimit',b.credit_limit::text,'disbursed',b.disbursed::text,'repaid',b.repaid::text,'outstanding',b.outstanding::text,'pending',b.pending::text,'availableLimit',b.available_limit::text)
  INTO STRICT result FROM kopra.v_kulakan_balances b WHERE b.id=p_partner;
  ELSIF p_kind='aging' THEN
- SELECT jsonb_build_object('currentAmount',a.current_amount::text,'overdue31To60',a.overdue_31_60::text,'outstanding',a.outstanding::text)
+ SELECT jsonb_build_object('currentAmount',a.current_amount::text,'overdue1To30',a.overdue_1_30::text,'overdue31To60',a.overdue_31_60::text,'overdue61To90',a.overdue_61_90::text,'overdueOver90',a.overdue_over_90::text,'outstanding',a.outstanding::text)
  INTO STRICT result FROM kopra.v_kulakan_aging a WHERE a.partner_id=p_partner;
  ELSE
- SELECT coalesce(jsonb_agg(jsonb_build_object('id',c.id::text,'amount',c.amount::text,'runningBalance',c.running_balance::text) ORDER BY c.id),'[]'::jsonb)
- INTO result FROM (SELECT id,amount,running_balance FROM kopra.v_kulakan_card WHERE partner_id=p_partner ORDER BY id LIMIT p_limit+1 OFFSET p_offset) c;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',c.id::text,'advanceId',c.advance_id::text,'kind',c.kind,'reference',c.reference,'createdAt',c.created_at,'amount',c.amount::text,'runningBalance',c.running_balance::text) ORDER BY c.id),'[]'::jsonb)
+ INTO result FROM (SELECT id,advance_id,kind,reference,created_at,amount,running_balance FROM kopra.v_kulakan_card WHERE partner_id=p_partner ORDER BY id LIMIT p_limit+1 OFFSET p_offset) c;
  END IF;
  RETURN jsonb_build_object('applicable',true,'data',result);
 END $$;
