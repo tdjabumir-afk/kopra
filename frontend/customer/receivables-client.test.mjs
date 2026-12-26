@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {receivablesPath,validateReceivables,createReceivablesClient} from './receivables-client.mjs';
+const summary={applicable:true,data:{creditLimit:'9007199254740993',disbursed:'6000000',repaid:'1000000',outstanding:'5000000',pending:'2000000',availableLimit:'9007199247740993'}};
+const aging={applicable:true,data:{currentAmount:'1000000',overdue1To30:'1000000',overdue31To60:'1000000',overdue61To90:'1000000',overdueOver90:'1000000',outstanding:'5000000'}};
+const card={applicable:true,data:[{id:'9007199254740993',advanceId:'2',kind:'REPAYMENT',reference:null,createdAt:'2026-12-20T00:00:00Z',amount:'-1000000',runningBalance:'5000000'}],pagination:{limit:1,offset:2,hasMore:true}};
+test('exact bigint ID and paths',()=>{assert.equal(receivablesPath('9007199254740993','summary'),'/api/v1/partners/9007199254740993/receivables/summary');assert.equal(receivablesPath('2','card',1,2),'/api/v1/partners/2/receivables/card?limit=1&offset=2');});
+test('invalid IDs and pagination rejected',()=>{for(const x of ['0','-1','1/2','9223372036854775808',1])assert.throws(()=>receivablesPath(x,'summary'));for(const [l,o] of [[0,0],[101,0],[1,-1],[1,100001],[1.5,0]])assert.throws(()=>receivablesPath('1','card',l,o));assert.throws(()=>receivablesPath('1','write'));});
+test('summary preserves exact money strings',()=>assert.deepEqual(validateReceivables('summary',summary),summary));
+test('aging contract',()=>assert.deepEqual(validateReceivables('aging',aging),aging));
+test('card contract and signed money',()=>assert.deepEqual(validateReceivables('card',card,1,2),card));
+test('noncollector never fabricates balance',()=>assert.deepEqual(validateReceivables('summary',{applicable:false}),{applicable:false}));
+test('malformed responses rejected',()=>{assert.throws(()=>validateReceivables('summary',{...summary,data:{...summary.data,creditLimit:10}}));assert.throws(()=>validateReceivables('aging',{applicable:true,data:{}}));assert.throws(()=>validateReceivables('card',card,1,0));assert.throws(()=>validateReceivables('card',{...card,data:[...card.data,...card.data]},1,2));});
+test('injected transport receives path and abort signal',async()=>{const signal=new AbortController().signal;const client=createReceivablesClient(async(path,s)=>{assert.equal(path,'/api/v1/partners/2/receivables/summary');assert.equal(s,signal);return summary;});assert.deepEqual(await client('2','summary',{signal}),summary);});
+test('transport errors propagate without fake fallback',async()=>{for(const status of [401,403,503]){const e=Object.assign(Error('HTTP error'),{status});const client=createReceivablesClient(async()=>{throw e;});await assert.rejects(client('2','summary'),x=>x===e);}});
