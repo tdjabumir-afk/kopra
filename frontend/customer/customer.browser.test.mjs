@@ -3,7 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {launchCustomerBrowser,assertMobileLayout} from './browser-tools.mjs';
+import {launchCustomerBrowser,assertMobileLayout,assertCustomerSession} from './browser-tools.mjs';
 import {createPreviewServer} from './preview.mjs';
 
 async function browserFixture(t,width,height){
@@ -16,6 +16,7 @@ async function browserFixture(t,width,height){
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.getByRole('button',{name:'Buka demo pelanggan'}).click();
  await page.getByText('MODE DEMO · DATA CONTOH').waitFor();
+ await assertCustomerSession(page,'ADMIN');
  await page.locator('#rows tr').first().waitFor();
  return {page,errors};
 }
@@ -72,6 +73,8 @@ test('desktop browser: pagination, search, create, detail, edit, status, obligat
 });
 test('mobile browser: responsive list and dialog without horizontal page overflow',async t=>{
  const {page,errors}=await browserFixture(t,390,844);
+ assert.equal(await page.locator('#account-role').isVisible(),false);
+ assert.equal(await page.locator('#account-role').textContent(),'ADMIN');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  if(process.env.KOPRA_SCREENSHOT_DIR)await page.screenshot({path:process.env.KOPRA_SCREENSHOT_DIR+'/customer-mobile.png',fullPage:true});
  await page.getByRole('button',{name:'Tambah pelanggan'}).click();

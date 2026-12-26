@@ -7,3 +7,17 @@ test('live browser verifier rejects untrusted origin or non-synthetic namespace 
    await assert.rejects(verifyCustomerBrowser({...safe,...delta}),/BROWSER_TARGET/);
  }
 });
+
+import {assertCustomerSession} from '../../frontend/customer/browser-tools.mjs';
+test('browser session checks mobile-hidden role by exact DOM value, without requiring label visibility',async()=>{
+ const calls=[];
+ const page={
+  locator(selector){return {waitFor:async options=>calls.push([selector,options.state])};},
+  async waitForFunction(fn,role){calls.push(['role DOM',role]);const previous=globalThis.document;try{
+   globalThis.document={getElementById:id=>id==='account-role'?{textContent:'ADMIN'}:null};
+   assert.equal(fn(role),true);assert.equal(fn('KASIR'),false);
+  }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;}}
+ };
+ await assertCustomerSession(page,'ADMIN');
+ assert.deepEqual(calls,[['#workspace','visible'],['#login','hidden'],['role DOM','ADMIN']]);
+});

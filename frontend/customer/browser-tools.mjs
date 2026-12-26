@@ -18,3 +18,11 @@ export async function assertMobileLayout(page){
  });
  if(!ok)throw Error('BROWSER_LAYOUT_OVERFLOW');
 }
+
+// Account text is intentionally hidden on mobile. Verify the actual authenticated
+// workspace and exact role value, not the visibility of the responsive account label.
+export async function assertCustomerSession(page,role){
+ await page.locator('#workspace').waitFor({state:'visible'});
+ await page.locator('#login').waitFor({state:'hidden'});
+ await page.waitForFunction(expected=>document.getElementById('account-role')?.textContent===expected,role);
+}

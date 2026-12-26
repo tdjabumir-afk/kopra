@@ -1,7 +1,7 @@
 // Opt-in only within the guarded synthetic PostgreSQL audit. No real accounts, tokens,
 // screenshots of credentials, persistent browser profiles, or production connections.
 import assert from 'node:assert/strict';
-import {launchCustomerBrowser,searchCustomer,assertMobileLayout} from '../../frontend/customer/browser-tools.mjs';
+import {launchCustomerBrowser,searchCustomer,assertMobileLayout,assertCustomerSession} from '../../frontend/customer/browser-tools.mjs';
 
 const modal=p=>p.locator('#modal');
 const row=(p,name)=>p.locator('#rows tr').filter({hasText:name});
@@ -23,11 +23,19 @@ export async function verifyCustomerBrowser({base,tag,village,otherVillage,users
   return p;
  };
  const login=async(p,r)=>{
+  phase='ROLE_'+r+'_INPUT';
   await p.locator('#username').fill(users[r].username);
   await p.locator('#password').fill(users[r].password);
-  await btn(p,'Masuk').click();
+  phase='ROLE_'+r+'_HTTP';
+  const [response]=await Promise.all([
+   p.waitForResponse(res=>res.url()===origin+'/api/v1/auth/login'&&res.request().method()==='POST'),
+   btn(p,'Masuk').click()
+  ]);
+  if(response.status()!==200){phase+='_'+response.status();throw Error('AUTH_HTTP');}
+  phase='ROLE_'+r+'_SESSION';
   if(r==='KASIR')await p.locator('#login-error').filter({hasText:'tidak memiliki izin'}).waitFor();
-  else {await p.locator('#workspace').waitFor();await p.locator('#account-role').filter({hasText:r}).waitFor();}
+  else await assertCustomerSession(p,r);
+  phase='ROLE_'+r+'_PASSWORD_CLEARED';
   await p.waitForFunction(()=>document.querySelector('#password').value==='');
  };
  const openForm=async(p,name)=>{await row(p,name).getByRole('button',{name:'Edit',exact:true}).click();await p.locator('#modal-name').waitFor();};
@@ -45,10 +53,13 @@ export async function verifyCustomerBrowser({base,tag,village,otherVillage,users
  const storageEmpty=async p=>assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
  try{
   browser=await launchCustomerBrowser();
-  phase='ROLE_LOGIN';
-  const denied=await setup(390,844);await login(denied,'KASIR');assert.equal(await denied.locator('#workspace').isVisible(),false);await storageEmpty(denied);await denied.close();
-  const owner=await setup(1440,900),admin=await setup(390,844);
-  await login(owner,'OWNER');await login(admin,'ADMIN');await assertMobileLayout(admin);
+  phase='ROLE_KASIR_PAGE';
+  const denied=await setup(390,844);await login(denied,'KASIR');
+  phase='ROLE_KASIR_DENIED';assert.equal(await denied.locator('#workspace').isVisible(),false);await storageEmpty(denied);await denied.close();
+  phase='ROLE_OWNER_PAGE';const owner=await setup(1440,900);await login(owner,'OWNER');
+  phase='ROLE_ADMIN_PAGE';const admin=await setup(390,844);await login(admin,'ADMIN');
+  phase='ROLE_ADMIN_LAYOUT';await assertMobileLayout(admin);
+  console.log('PASS: browser role login OWNER/ADMIN and KASIR denied (mobile role label safely read by DOM value)');
   phase='CREATE_VILLAGE';
   const name=uniqueName(tag,'Initial'),changed=uniqueName(tag,'Edited');
   await fillNew(owner,name);await btn(owner,'Simpan pelanggan').click();await row(owner,name).waitFor();
