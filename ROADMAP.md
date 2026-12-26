@@ -290,3 +290,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 3A.5C.1 — Standalone simulated receivables preview, commit 9943cbf. No API or database connection; existing customer UI unchanged. Browser review pending. This supersedes the earlier UI block only for isolated mockups, not actual financial data.
 
 - 2026-12-26 11:18 — 3A.5C.1 desktop preview partial verification: operator Chrome screenshot of local receivables-preview.html shows simulation notice, four summary cards (5m outstanding, 10m limit, 2m pending, 3m available), 70% meter and aging heading. Source preview 9943cbf; exact checkout SHA not visible. Lower table and mobile layout not yet verified. No live integration or full acceptance claimed.
+
+- [ ] 2026-12-26 — 3A.5C.2: preview improvements ec74615; transaction dates, month filter and count, aging colors, responsive cards, disabled return placeholder. Browser filter and mobile verification pending. No backend or database changes.
