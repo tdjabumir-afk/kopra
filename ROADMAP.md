@@ -274,3 +274,10 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 | 2026-12-26 | 3A.5A | Operator PowerShell 10:26: replay 1–12 selesai, SQL gate 1–4/8 PASS, gate 5 STOP 23505 only_one_pending_settlement (skenario audit salah mengharapkan dua pending pada nota yang sama). Fix d4b7387: assert constraint tersebut, lalu uji competing settlement lintas dua nota untuk satu pengumpul, verifikasi saldo dan payable tetap saat gagal. Dua file SQL test/dokumentasi cocok; tidak mengubah migrasi, backend, UI, atau data produksi. Rerun -Resume wajib; PostgreSQL runtime belum diuji ulang. | 🟠 |
 
 | 2026-12-26 | 3A.5A | Screenshot operator Windows 10:31: gate 1–8/8 PASS; same-note pending guard, cross-note competing approval, FIFO, exact bigint, pelunasan kas/bank, rollback known duplicate repayment, card/journal, ACL report 11/11 dan rekonsiliasi 9/9. Zero fixture rows dan zero reconciliation differences setelah rollback; tujuh database sebelumnya preserved berdasarkan identity/manifest checks. Source d4b7387 (baris 174 dan gate 5 cocok; exact checkout SHA tidak terlihat); dokumentasi 7ae33c1, PR #10 merged d5aeb48, tiga blob main cocok dengan feature tip. Screenshot 10:30 juga menunjukkan legacy 3A.4B.2 2/2 dan HTTP 14/14 PASS. Audit selesai; risiko raw repayment idempotency tetap terbuka, tidak ada write API baru, perubahan migrasi atau aktivasi produksi. | ✅ (audit kandidat) |
+
+### 3A.5B — Intermediate verification (2026-12-26)
+
+- ✅ Projection preflight: operator PostgreSQL output, 39 columns, three views, reconciliation 9/9, zero differences; source 62af194.
+- ✅ Draft SQL 013 ACL and rollback: operator screenshot 10:51, source c4725e3 (checkout SHA not visible).
+- ✅ Rollback-only functional projection fixtures: operator screenshot 10:54, SQL line 118, source 066e31a (checkout SHA not visible); summary, aging, card, repayment, precision, actor rejection; zero fixture rows and reconciliation differences after rollback. Fixtures invoked as postgres, not authenticated runtime login.
+- [ ] Runtime login, persistent isolated migration, HTTP integration and full acceptance. 3A.5B remains incomplete; 3A.5C blocked.
