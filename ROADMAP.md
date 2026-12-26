@@ -281,3 +281,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - ✅ Draft SQL 013 ACL and rollback: operator screenshot 10:51, source c4725e3 (checkout SHA not visible).
 - ✅ Rollback-only functional projection fixtures: operator screenshot 10:54, SQL line 118, source 066e31a (checkout SHA not visible); summary, aging, card, repayment, precision, actor rejection; zero fixture rows and reconciliation differences after rollback. Fixtures invoked as postgres, not authenticated runtime login.
 - [ ] Runtime login, persistent isolated migration, HTTP integration and full acceptance. 3A.5B remains incomplete; 3A.5C blocked.
+
+- ✅ 3A.5B.5A / 3A.5B.5B (unit scope): operator Windows screenshot 2026-12-26 11:02, npm test 93/93 PASS, 0 failures, 0 skipped, 13470.7742 ms. Adapter source 806079f and tests a25279c; exact checkout SHA not visible. Pure projection and pagination only; no live database or HTTP activation. 3A.5B.4 and 3A.5B.5C remain pending; feature branch only.
