@@ -81,6 +81,42 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'Receivables gateway owner ACL rejected'; END IF;
 END $$;
 INSERT INTO kopra.migrations(version,name) VALUES(13,'candidate restricted receivables read gateway');
--- Intentionally rollback until full projection and ACL acceptance are implemented.
+-- Functional fixtures in the same rollback-only transaction.
+SET LOCAL search_path=kopra,pg_catalog;
+SET LOCAL plpgsql.check_asserts=on;
+DO $fixture$
+DECLARE o bigint; a bigint; k bigint; p bigint; b bigint; v bigint; x bigint; i integer; d jsonb; denied boolean; day0 date:=(now() AT TIME ZONE 'Asia/Jayapura')::date;
+BEGIN
+ INSERT INTO users(username,name,password_hash,role_code) VALUES('test_3a5b_owner','Owner','TEST-NOT-LOGIN','OWNER') RETURNING id INTO o;
+ INSERT INTO users(username,name,password_hash,role_code) VALUES('test_3a5b_admin','Admin','TEST-NOT-LOGIN','ADMIN') RETURNING id INTO a;
+ INSERT INTO users(username,name,password_hash,role_code) VALUES('test_3a5b_cashier','Cashier','TEST-NOT-LOGIN','KASIR') RETURNING id INTO k;
+ INSERT INTO villages(name,island) VALUES('TEST-3A5B','Aru') RETURNING id INTO v;
+ p:=create_partner(o,'PENGUMPUL','TEST-3A5B Collector',v,NULL,NULL,9007199254740993);
+ b:=create_partner(o,'PETANI','TEST-3A5B Farmer',v);
+ ASSERT receivables_read(o,p,'summary',50,0)->'data'->>'creditLimit'='9007199254740993','Exact limit';
+ ASSERT receivables_read(a,p,'summary',50,0)->'data'->>'outstanding'='0','Initial balance';
+ ASSERT receivables_read(o,b,'summary',50,0)->>'applicable'='false','Noncollector';
+ denied:=false; BEGIN PERFORM receivables_read(k,p,'summary',50,0); EXCEPTION WHEN insufficient_privilege THEN denied:=true; END; ASSERT denied,'Cashier denied';
+ PERFORM capital_deposit(o,'CASH',30000000);
+ PERFORM open_shift(k);
+ FOREACH i IN ARRAY ARRAY[0,15,45,75,100] LOOP
+  x:=new_advance(k,p,1000000,'Fixture',day0-i);
+  PERFORM approve_advance(o,x);
+  PERFORM disburse_advance(k,x,'CASH','Fixture');
+ END LOOP;
+ x:=new_advance(k,p,2000000,'Pending fixture',day0+10);
+ d:=receivables_read(a,p,'summary',50,0)->'data';
+ ASSERT d->>'outstanding'='5000000' AND d->>'pending'='2000000' AND d->>'availableLimit'='9007199247740993','Summary';
+ d:=receivables_read(o,p,'aging',50,0)->'data';
+ ASSERT d->>'currentAmount'='1000000' AND d->>'overdue1To30'='1000000' AND d->>'overdue31To60'='1000000' AND d->>'overdue61To90'='1000000' AND d->>'overdueOver90'='1000000','All aging buckets';
+ d:=receivables_read(o,p,'card',2,2)->'data';
+ ASSERT jsonb_array_length(d)=3 AND d->0->>'runningBalance'='3000000','Pagination lookahead and full running balance';
+ PERFORM repay_advance(k,p,1000000,'CASH','Fixture');
+ ASSERT receivables_read(o,p,'summary',50,0)->'data'->>'outstanding'='4000000','Repayment';
+ ASSERT (SELECT count(*)=9 AND bool_and(difference=0) FROM v_reconciliation),'Reconciliation';
+ RAISE NOTICE 'PASS: functional projection fixtures (summary, aging, card, repayment, precision, actor rejection)';
+END $fixture$;
+SET LOCAL search_path=pg_catalog,kopra;
+-- Rollback-only functional candidate; runtime login and HTTP acceptance remain pending.
 ROLLBACK;
 \echo DRAFT ONLY: migration rolled back; not an acceptance PASS
