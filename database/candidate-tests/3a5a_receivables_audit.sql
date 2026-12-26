@@ -30,8 +30,8 @@ DO $$
 DECLARE
  owner_id bigint; admin_id bigint; cashier_id bigint; denied_id bigint; inactive_id bigint;
  collector bigint; petani bigint; buyer bigint; big_collector bigint; village bigint; wh bigint;
- a1 bigint; a2 bigint; pending_id bigint; rejected bigint; big_pending bigint; purchase bigint; settlement bigint; competing bigint;
- c bigint; d bigint; failed boolean; r text; f text; day_jayapura date:=(now() AT TIME ZONE 'Asia/Jayapura')::date;
+ a1 bigint; a2 bigint; pending_id bigint; rejected bigint; big_pending bigint; purchase bigint; purchase2 bigint; settlement bigint; competing bigint;
+ c bigint; d bigint; failed boolean; constraint_hit text; error_message text; r text; f text; day_jayapura date:=(now() AT TIME ZONE 'Asia/Jayapura')::date;
 BEGIN
  INSERT INTO users(username,name,password_hash,role_code) VALUES('test_ms_3a5a_owner','Audit Owner','TEST-NOT-LOGIN','OWNER') RETURNING id INTO owner_id;
  INSERT INTO users(username,name,password_hash,role_code) VALUES('test_ms_3a5a_admin','Audit Admin','TEST-NOT-LOGIN','ADMIN') RETURNING id INTO admin_id;
@@ -96,17 +96,42 @@ BEGIN
  PERFORM validate_purchase(owner_id,purchase);
  ASSERT (SELECT total=10936800 AND shrink_g=68600 FROM purchases WHERE id=purchase),'Purchase 7 percent';
  settlement:=request_settlement(cashier_id,purchase,7000000);
- competing:=request_settlement(admin_id,purchase,6000000);
+ -- Same purchase: existing partial unique index must reject a second pending request.
+ failed:=false;
+ BEGIN
+  PERFORM request_settlement(admin_id,purchase,6000000);
+ EXCEPTION WHEN unique_violation THEN
+  GET STACKED DIAGNOSTICS constraint_hit=CONSTRAINT_NAME;
+  failed:=constraint_hit='only_one_pending_settlement';
+ END;
+ ASSERT failed,'Same purchase must reject second pending settlement via existing index';
+ ASSERT (SELECT count(*)=1 FROM settlements WHERE purchase_id=purchase AND status='PENDING'),'Original pending settlement retained';
+ -- Different purchases may independently fit available receivable before approval.
+ purchase2:=new_purchase(owner_id,collector,wh,'A',1000000,20000,30,'Synthetic competing purchase');
+ PERFORM validate_purchase(owner_id,purchase2);
+ ASSERT (SELECT total=10936800 FROM purchases WHERE id=purchase2),'Second purchase payable';
+ competing:=request_settlement(admin_id,purchase2,6000000);
  PERFORM approve_settlement(owner_id,settlement);
- failed:=false; BEGIN PERFORM approve_settlement(owner_id,competing); EXCEPTION WHEN raise_exception THEN failed:=true; END; ASSERT failed,'Competing settlement over balance';
+ failed:=false;
+ BEGIN
+  PERFORM approve_settlement(owner_id,competing);
+ EXCEPTION WHEN raise_exception THEN
+  GET STACKED DIAGNOSTICS error_message=MESSAGE_TEXT;
+  failed:=error_message='Nominal melebihi piutang';
+ END;
+ ASSERT failed,'Different purchase competing approval must reject excess receivable';
+ ASSERT (SELECT status='PENDING' FROM settlements WHERE id=competing),'Failed approval retained pending request';
+ ASSERT (SELECT outstanding=10936800 FROM v_purchase_receivables WHERE id=purchase2),'Failed approval must not change second payable';
+ ASSERT current_receivable(collector)=3000000,'Failed approval must not change receivable';
  PERFORM approve_settlement(owner_id,competing,false);
+ ASSERT (SELECT status='REJECTED' FROM settlements WHERE id=competing),'Competing request rejection';
  failed:=false; BEGIN PERFORM approve_settlement(owner_id,settlement); EXCEPTION WHEN raise_exception THEN failed:=true; END; ASSERT failed,'Duplicate approval';
  ASSERT (SELECT remaining=0 FROM advance_requests WHERE id=a1),'Oldest advance FIFO';
  ASSERT (SELECT remaining=3000000 FROM advance_requests WHERE id=a2),'FIFO remainder';
  ASSERT (SELECT outstanding=3936800 FROM v_purchase_receivables WHERE id=purchase),'Net purchase payable';
  ASSERT (SELECT balance=20000000 FROM cash_accounts WHERE code='CASH'),'Offset must not post cash';
  ASSERT (SELECT outstanding=3000000 AND current_amount=3000000 AND overdue_31_60=0 FROM v_kulakan_aging WHERE partner_id=collector),'Aging after offset';
- RAISE NOTICE 'PASS 5/8: purchase offset, 7 percent, competing approval, FIFO and no cash posting';
+ RAISE NOTICE 'PASS 5/8: purchase offset, 7 percent, same-note pending guard, cross-note competing approval, FIFO and no cash posting';
 
  -- Observation, not a production transaction: identical cash repayment attempts are distinct.
  -- Roll back this subtransaction on purpose so the main fixture remains unchanged.
