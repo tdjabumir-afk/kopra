@@ -13,20 +13,22 @@ import {readFileSync} from 'node:fs';
 import {parseUnifiedAuditInput} from './unified-customer-audit-config.js';
 import {unifiedCustomerStage,unifiedCustomerDatabase} from './customer-target.js';
 import {verifyCandidateRuntime} from './unified-candidate-runtime.js';
+import {parseReviewInput,reviewPort,waitForReviewStop} from './manual-review.js';
 
 // Opt-in only: reuse the existing synthetic fixture guard, role pools and cleanup.
+const manualReview=process.argv.length===4&&process.argv[2]==='--unified-candidate-review';
 const unifiedBrowser=process.argv.length===3&&process.argv[2]==='--unified-candidate-browser';
 const browserAudit=unifiedBrowser||(process.argv.length===3&&process.argv[2]==='--customer-ui-browser');
-const unifiedCandidate=unifiedBrowser||(process.argv.length===3&&process.argv[2]==='--unified-candidate');
+const unifiedCandidate=manualReview||unifiedBrowser||(process.argv.length===3&&process.argv[2]==='--unified-candidate');
 const customer=unifiedCandidate||browserAudit||(process.argv.length===3&&process.argv[2]==='--customer-ui');
 const unified=customer||(process.argv.length===3&&process.argv[2]==='--unified-http');
-const auditStage=unifiedBrowser?'3A.5C.4A.8':unifiedCandidate?unifiedCustomerStage:browserAudit?'3A.4C':customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
+const auditStage=manualReview?'3A.5C.4A.9':unifiedBrowser?'3A.5C.4A.8':unifiedCandidate?unifiedCustomerStage:browserAudit?'3A.4C':customer?'3A.4B':unified?'3A.3.7B':'3A.3.6';
 const {statusDatabase:previousDatabase,statusConfig,checkStatusDatabase,buildStatusServer}=customer?await import('./customer-status.js'):legacyStatus;
 
 const masterDatabase=unifiedCandidate?unifiedCustomerDatabase:previousDatabase;
 let unifiedInput,inputError;
 if(unifiedCandidate){
- try{if(process.stdin.isTTY)throw Object.assign(Error('INVALID_RUNTIME_INPUT'),{auditLabel:'INVALID_RUNTIME_INPUT'});unifiedInput=parseUnifiedAuditInput(readFileSync(0,'utf8'));}
+ try{if(process.stdin.isTTY)throw Object.assign(Error('INVALID_RUNTIME_INPUT'),{auditLabel:'INVALID_RUNTIME_INPUT'});const raw=readFileSync(0,'utf8');unifiedInput=manualReview?parseReviewInput(raw,process.argv[3]):parseUnifiedAuditInput(raw);}
  catch{inputError=Object.assign(Error('INVALID_RUNTIME_INPUT'),{auditLabel:'INVALID_RUNTIME_INPUT'});}
 }
 const adminSecret=unifiedCandidate?unifiedInput?.adminSecret:process.env.KOPRA_3A36_ADMIN;
@@ -69,9 +71,9 @@ async function alter(role,secret){
 }
 let village,otherVillage,clock=Date.now();
 async function setup(){
- for(const role of roles){const pw=password();users[role]={username:'test_ms_'+nonce+'_'+role.toLowerCase(),password:pw,hash:await hashPassword(pw)};}
+ for(const role of (manualReview?['OWNER']:roles)){const pw=manualReview?unifiedInput.reviewPassword:password();users[role]={username:'test_ms_'+nonce+'_'+role.toLowerCase(),password:pw,hash:await hashPassword(pw)};}
  await tx('READ WRITE',async()=>{
-  for(const role of roles){
+  for(const role of Object.keys(users)){
    const u=users[role],{rows:[r]}=await client.query("INSERT INTO kopra.users(username,name,password_hash,role_code) VALUES($1,$2,$3,$4) RETURNING id",[u.username,tag+' '+role,u.hash,role]);u.id=r.id;
   }
   village=(await client.query("INSERT INTO kopra.villages(name,island) VALUES($1,'Aru') RETURNING id",[tag+' Desa A'])).rows[0].id;
@@ -117,7 +119,7 @@ async function cleanup(){
   for(const a of pending)await client.query('SELECT kopra.approve_advance($1,$2,false)',[users.OWNER.id,a.id]);
   const {rows}=await client.query('SELECT id,name,village_id,credit_limit FROM kopra.partners WHERE left(name,$1)=$2',[tag.length,tag]);
   for(const p of rows)await client.query('SELECT kopra.update_partner($1,$2,$3,$4,$5,$6,$7,false)',[users.OWNER.id,p.id,p.name,p.village_id,null,null,p.credit_limit]);
-  for(const role of roles)await client.query('UPDATE kopra.users SET active=false WHERE id=$1 AND username=$2',[users[role].id,users[role].username]);
+  for(const role of Object.keys(users))await client.query('UPDATE kopra.users SET active=false WHERE id=$1 AND username=$2',[users[role].id,users[role].username]);
   if(!unifiedCandidate)for(const r of [masterRole,authRole,readRole,createRole,editRole])await alter(r,null);
  });
  await gate();
@@ -137,6 +139,33 @@ try{
  for(const [pool,view] of [[readPool,'v_master_read_security'],[createPoolActual,'v_master_create_security'],[editPool,'v_master_edit_security']])expect(await readTransaction(pool,async c=>(await c.query('SELECT passed FROM kopra.'+view)).rows[0].passed),'PRIOR_ACL');
  const p1=await createFixture('PETANI','Alpha'),p2=await createFixture('PENGUMPUL','Beta','9007199254740993'),p3=await createFixture('PEMBELI','Gamma','0',otherVillage);
  expect(new Set([p1.id,p2.id,p3.id]).size===3,'CREATE_REGRESSION');
+ if(manualReview){
+  phase='manual review startup';
+  const pools={read:readPool,create:createPoolActual,edit:editPool,status:apiPool,auth:authPool};
+  const {buildCustomerServer}=await import('./customer-server.js');
+  server=await buildCustomerServer({pools,configs:unifiedInput.configs,candidate:unifiedCustomerStage,reviewReadOnly:true});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(reviewPort,'127.0.0.1',resolve)});
+  base='http://127.0.0.1:'+reviewPort+'/api/v1';
+  const health=await request('/health',200);
+  expect(health.mode==='unified-customer-review','REVIEW_MODE');
+  const login=await request('/auth/login',200,{method:'POST',body:{username:users.OWNER.username,password:users.OWNER.password}});
+  const token=login.token;
+  await request('/partners',200,{token});
+  await request('/partners/'+p1.id,200,{token});
+  await request('/partners/'+p1.id+'/profile',200,{token});
+  await request('/villages',200,{token});
+  await request('/partners',403,{method:'POST',token,body:{}});
+  await request('/partners/'+p1.id,403,{method:'PATCH',token,body:{}});
+  await request('/partners/'+p1.id+'/status',403,{method:'PATCH',token,body:{}});
+  await request('/auth/logout',200,{method:'POST',token});
+  expect((await fetch('http://127.0.0.1:'+reviewPort+'/')).status===200,'REVIEW_UI');
+  console.log('READY: KOPRA 3A.5C.4A.9 sandbox read-only; http://127.0.0.1:'+reviewPort+'/');
+  console.log('Temporary username: '+users.OWNER.username+' (use your separate review password)');
+  console.log('Stop within 30 minutes: create the stop file at '+process.argv[3]);
+  phase='manual review session';
+  const reason=await waitForReviewStop(process.argv[3]);
+  console.log('Stopping review: '+reason);passed=true;
+ }else{
  log(1,'isolated migration 1-'+(customer?'12':'11')+'; five actual restricted role logins; previous create and finance pass');
  phase='HTTP health and login';
  if(unified){
@@ -311,13 +340,15 @@ try{
   expect(a.audits===4,'INTEGRATED_AUDIT_COUNT');
  });
  log(13,'integrated audit count, identity/contact preservation, report ACL 11/11 and reconciliation 9/9');passed=true;
+ }
 
 }catch(e){
  console.error('STOP: '+auditStage+' '+phase+' ['+(e.auditLabel??(/^[0-9A-Z]{5}$/.test(e.code??'')?e.code:'TEST_ASSERTION_FAILED'))+']; no credentials or business data printed.');process.exitCode=1;
 }finally{
- if(server?.listening)await new Promise(resolve=>server.close(()=>resolve()));
+ if(server?.listening)await new Promise(resolve=>{server.close(()=>resolve());if(manualReview)server.closeAllConnections();});
  for(const p of [apiPool,authPool,readPool,createPoolActual,editPool])if(p)await p.end().catch(()=>{passed=false;process.exitCode=1});
- if(committed)try{await cleanup();if(passed)log(14,unifiedCandidate?'synthetic partners/users inactive; existing runtime passwords reverified unchanged; audit retained':'synthetic partners/users inactive, all temporary passwords removed; audit retained');else console.log('PASS: failure cleanup verified; candidate may be resumed.');}catch{passed=false;process.exitCode=1;console.error('STOP: cleanup incomplete; candidate only; do not rerun until reviewed.');}
+ if(committed)try{await cleanup();if(passed&&manualReview)console.log('PASS: manual review fixtures inactive; runtime credentials reverified; audit retained');else if(passed)log(14,unifiedCandidate?'synthetic partners/users inactive; existing runtime passwords reverified unchanged; audit retained':'synthetic partners/users inactive, all temporary passwords removed; audit retained');else console.log('PASS: failure cleanup verified; candidate may be resumed.');}catch{passed=false;process.exitCode=1;console.error('STOP: cleanup incomplete; candidate only; do not rerun until reviewed.');}
  if(client)await client.end().catch(()=>{passed=false;process.exitCode=1});
- if(passed)console.log('PASS: KOPRA '+auditStage+' '+(unifiedBrowser?'UNIFIED BROWSER AND HTTP INTEGRATION':unified?'UNIFIED HTTP INTEGRATION':'MASTER SECURITY AUDIT')+' 14/14; legacy backend unchanged; no active test accounts');
+ if(passed&&manualReview)console.log('PASS: KOPRA 3A.5C.4A.9 review server stopped and sandbox cleanup verified');
+ else if(passed)console.log('PASS: KOPRA '+auditStage+' '+(unifiedBrowser?'UNIFIED BROWSER AND HTTP INTEGRATION':unified?'UNIFIED HTTP INTEGRATION':'MASTER SECURITY AUDIT')+' 14/14; legacy backend unchanged; no active test accounts');
 }

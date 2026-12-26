@@ -116,3 +116,16 @@ test('village pagination preserves exact IDs, rejects broken or duplicate pages'
  await assert.rejects(loadVillageCatalog({villages:async({offset,limit})=>({data:offset?[first[0]]:first,page:{limit,offset,hasMore:!offset}})}),{code:'INVALID_RESPONSE'});
  await assert.rejects(loadVillageCatalog({villages:async()=>({data:[],page:{limit:100,offset:0,hasMore:true}})}),{code:'INVALID_RESPONSE'});
 });
+
+test('manual review mode is explicit, never inferred from demo or unavailable health',async t=>{
+ const {api}=await preview(t);
+ assert.equal(await api.reviewInfo(),false);
+ for(const [mode,expected] of [['unified-customer-review',true],['unified-customer-candidate',false]]){
+  const client=createApi(async(path,options)=>{
+   assert.equal(path,'/api/v1/health');assert.equal(options.headers.Authorization,undefined);
+   return new Response(JSON.stringify({ok:true,mode}),{status:200,headers:{'content-type':'application/json'}});
+  });
+  assert.equal(await client.reviewInfo(),expected);
+ }
+ assert.equal(await createApi(async()=>{throw Error('offline');}).reviewInfo(),false);
+});

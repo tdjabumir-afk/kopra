@@ -220,3 +220,31 @@ test('unified candidate denies anonymous writes before accessing pools',async t=
   assert.equal((await request(path,{method})).status,401);
  assert.deepEqual(f.activity,[]);
 });
+
+test('manual review is isolated and denies even authenticated owner mutations before write SQL',async t=>{
+ const f=unifiedFixture();f.reviewReadOnly=true;
+ const {hashPassword}=await import('../src/auth.js');
+ const password='Review-only-123456';
+ const user={id:'1',username:'test_ms_review',name:'Synthetic review',role_code:'OWNER',active:true,password_hash:await hashPassword(password)};
+ const connect=f.pools.auth.connect;
+ f.pools.auth.connect=async()=>{const c=await connect();const query=c.query;c.query=async(sql,args)=>sql.includes('kopra.auth_lookup')?{rows:args[0]===user.username?[user]:[]}:query(sql,args);return c;};
+ const request=await withServer(t,f);
+ assert.equal((await request('/api/v1/health')).body.mode,'unified-customer-review');
+ const login=await request('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:user.username,password})});
+ assert.equal(login.status,200);
+ const headers={Authorization:'Bearer '+login.body.token,'content-type':'application/json'};
+ f.activity.length=0;
+ assert.equal((await request('/api/v1/auth/me',{headers})).status,200);
+ for(const [method,path] of [['POST','/api/v1/partners'],['PATCH','/api/v1/partners/1'],['PATCH','/api/v1/partners/1/status']]){
+  assert.equal((await request(path,{method,headers,body:'{}'})).status,403);
+ }
+ assert.ok(f.activity.every(([key])=>key==='auth'));
+ assert.equal((await request('/api/v1/auth/logout',{method:'POST',headers})).status,200);
+ assert.equal((await request('/api/v1/auth/me',{headers})).status,401);
+});
+test('manual review cannot retarget legacy or use ambiguous flags',async()=>{
+ for(const f of [{...fixture(),reviewReadOnly:true},{...unifiedFixture(),reviewReadOnly:'true'}]){
+  await assert.rejects(buildCustomerServer(f));
+  assert.equal(f.activity.length,0);
+ }
+});

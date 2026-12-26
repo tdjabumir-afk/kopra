@@ -1,4 +1,5 @@
-# Isolated 3A.5C.4A.8. Run demo browser gate before requesting any database password.
+# Isolated 3A.5C.4A.8; optional 3A.5C.4A.9 read-only review only after full acceptance.
+param([switch]$Review)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $cli = Join-Path $root 'backend\src\verify-master-security.js'
@@ -61,6 +62,30 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Unified candidate browser audit failed' }
     Write-Host 'PASS 2/2: live browser, PostgreSQL persistence, HTTP regression and cleanup'
     Write-Host 'PASS: KOPRA 3A.5C.4A.8 browser and PostgreSQL acceptance 2/2'
+    if ($Review) {
+        $secure = Read-Host 'New temporary UI review password (at least 12 characters; not a database password)' -AsSecureString
+        $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        try {
+            $secrets['reviewPassword'] = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+            if ($secrets['reviewPassword'].Length -lt 12 -or [Text.Encoding]::UTF8.GetByteCount($secrets['reviewPassword']) -gt 256) { throw 'Invalid review password' }
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+            $secure.Dispose()
+        }
+        $reviewDir = Join-Path (Join-Path $env:LOCALAPPDATA 'KOPRA-Browser-Test') ('review-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $reviewDir | Out-Null
+        $stopFile = Join-Path $reviewDir 'stop'
+        try {
+            Write-Host 'Open http://127.0.0.1:3097/ after READY appears. Use the printed temporary username.'
+            $quotedStop = $stopFile.Replace("'", "''")
+            Write-Host "To stop normally, open a second PowerShell window and run: New-Item -ItemType File -Path '$quotedStop' -Force"
+            ($secrets | ConvertTo-Json -Compress) | & $node.Source $cli --unified-candidate-review $stopFile
+            if ($LASTEXITCODE -ne 0) { throw 'Review failed; inspect STOP message before retrying' }
+        } finally {
+            if (Test-Path -LiteralPath $stopFile) { Remove-Item -LiteralPath $stopFile }
+            Remove-Item -LiteralPath $reviewDir -ErrorAction SilentlyContinue
+        }
+    }
 } finally {
     $secrets.Clear()
     $OutputEncoding = $oldEncoding

@@ -2,7 +2,7 @@ import {KINDS,createApi,errorMessage,formatRupiah,buildCreate,buildEdit,buildSta
 
 const $=id=>document.getElementById(id);
 const api=createApi();
-const state={user:null,demo:false,offset:0,limit:10,hasMore:false,filters:{},rows:[],listEpoch:0,listController:null,modalEpoch:0,busy:false};
+const state={user:null,demo:false,review:false,offset:0,limit:10,hasMore:false,filters:{},rows:[],listEpoch:0,listController:null,modalEpoch:0,busy:false};
 let toastTimer;
 const el=(tag,text='',cls='')=>{const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
 const button=(text,cls,action)=>{const node=el('button',text,'btn '+cls);node.type='button';node.onclick=action;return node;};
@@ -21,8 +21,10 @@ function handleError(e,target){
 async function enter(user){
  state.user=user;$('account-name').textContent=user.name||user.username||'Akun KOPRA';$('account-role').textContent=user.role;
  $('account-initials').textContent=String(user.name||user.role).slice(0,2).toUpperCase();
- $('login').hidden=true;$('workspace').hidden=false;$('mode-label').hidden=!state.demo;
- $('side-mode').textContent=state.demo?'Pratinjau data contoh':'Server kandidat';
+ $('login').hidden=true;$('workspace').hidden=false;$('mode-label').hidden=!(state.demo||state.review);
+ if(state.review)$('mode-label').textContent='SANDBOX · HANYA BACA';
+ $('add').disabled=state.review;
+ $('side-mode').textContent=state.demo?'Pratinjau data contoh':state.review?'Pemeriksaan sandbox · hanya baca':'Server kandidat';
  $('filters').reset();state.filters={};state.offset=0;await loadList();
 }
 async function login(demo){
@@ -53,12 +55,13 @@ function renderRows(){
   const loc=el('div',p.village||'Belum ditentukan');loc.className='location';if(p.island)loc.append(el('small',p.island));
   const actions=el('div','','actions');
   actions.append(button('Detail','secondary small',()=>openDetail(p.id)),button('Edit','secondary small',()=>openForm(p.id)),button(p.active?'Nonaktifkan':'Aktifkan',(p.active?'danger':'secondary')+' small',()=>openStatus(p.id)));
-  actions.querySelectorAll('button')[1].disabled=!p.active;
+  actions.querySelectorAll('button')[1].disabled=state.review||!p.active;
+  actions.querySelectorAll('button')[2].disabled=state.review;
   row.append(cell('Kode',p.code,'code'),cell('Nama',p.name,'name'),cell('Jenis',KINDS[p.kind]??p.kind),cell('Desa / pulau',loc),cell('Status',statusBadge(p.active)),cell('Aksi',actions));
   body.append(row);
  }
  $('empty').hidden=state.rows.length>0;
- $('empty').textContent='Tidak ada pelanggan yang sesuai. Ubah pencarian atau tambahkan pelanggan.';
+ $('empty').textContent=state.review?'Tidak ada pelanggan yang sesuai. Ubah pencarian.':'Tidak ada pelanggan yang sesuai. Ubah pencarian atau tambahkan pelanggan.';
  $('page-label').textContent=state.rows.length?'Menampilkan '+(state.offset+1)+'–'+(state.offset+state.rows.length):'Tidak ada data';
  $('list-summary').textContent=state.rows.length+' pelanggan pada halaman ini';
  $('prev').disabled=state.offset===0;$('next').disabled=!state.hasMore||state.offset+state.limit>100000;
@@ -159,6 +162,7 @@ function drawForm(profile,epoch,catalog){
  $('modal-body').replaceChildren(form);$('modal-actions').replaceChildren(button('Batal','secondary',closeModal),save);
 }
 async function openForm(id){
+ if(state.review)return;
  const epoch=startModal(id?'Edit pelanggan':'Tambah pelanggan');if(epoch===null)return;
  try{
   const [profileResult,catalog]=await Promise.all([id?api.profile(id):Promise.resolve(null),loadVillageCatalog(api)]);
@@ -180,7 +184,7 @@ async function openDetail(id){
   detailItem(list,'Desa / pulau',[d.village,d.island].filter(Boolean).join(' / ')||'Belum ditentukan');
   detailItem(list,'Limit kulakan',formatRupiah(p.creditLimit));detailItem(list,'Telepon',p.hasPhone?'Tersimpan':'Belum diisi');detailItem(list,'Rekening bank',p.hasBankAccount?'Tersimpan':'Belum diisi');
   $('modal-body').replaceChildren(list);
-  const edit=button('Edit pelanggan','primary',()=>openForm(id));edit.disabled=!p.active;
+  const edit=button('Edit pelanggan','primary',()=>openForm(id));edit.disabled=state.review||!p.active;
   $('modal-actions').replaceChildren(button('Tutup','secondary',closeModal),edit);
   if(d.kind==='PENGUMPUL'&&state.demo){
    $('modal-actions').append(button('Lihat piutang (simulasi)','secondary',()=>openReceivablesPreview(id)));
@@ -196,6 +200,7 @@ function openReceivablesPreview(id){
  $('modal-actions').replaceChildren(button('Kembali ke detail','secondary',()=>openDetail(id)),button('Tutup','secondary',closeModal));
 }
 async function openStatus(id){
+ if(state.review)return;
  const epoch=startModal('Ubah status pelanggan');if(epoch===null)return;
  try{
   const snapshot=(await api.status(id)).data;if(!current(epoch))return;
@@ -216,5 +221,8 @@ async function openStatus(id){
 }
 
 state.demo=await api.previewInfo();
+state.review=!state.demo&&await api.reviewInfo();
 $('demo-login').hidden=!state.demo;$('login-form').hidden=state.demo;
 if(state.demo){$('login').querySelector('.login-card>p').textContent='Pratinjau UI saja. Semua perubahan menggunakan data contoh dalam memori, bukan PostgreSQL.';}
+
+if(state.review){$('login').querySelector('.login-card>p').textContent='Pemeriksaan sandbox PostgreSQL · hanya baca. Gunakan akun sementara dari terminal.';}
