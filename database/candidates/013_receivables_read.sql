@@ -1,0 +1,60 @@
+\set ON_ERROR_STOP on
+BEGIN READ WRITE;
+SET LOCAL search_path=pg_catalog,kopra;
+SET LOCAL lock_timeout='5s';
+SET LOCAL statement_timeout='30s';
+DO $$ BEGIN
+ IF current_database()<>'kopra_test_3a5b_20261226' OR current_user<>'postgres'
+ OR inet_server_port() IS DISTINCT FROM 5434 OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet
+ OR lower(replace(current_setting('data_directory'),chr(92),'/'))<>'d:/project/kopra-audit-pg18'
+ OR current_setting('server_version_num')::int NOT BETWEEN 180000 AND 189999
+ OR (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) IS DISTINCT FROM ARRAY[1,2,3,4,5,6,7,8,9,10,11,12]
+ OR EXISTS(SELECT FROM kopra.users) OR EXISTS(SELECT FROM kopra.partners)
+ OR EXISTS(SELECT FROM kopra.receivable_entries) OR EXISTS(SELECT FROM kopra.advance_requests)
+ THEN RAISE EXCEPTION 'STOP: expected empty independent 3A.5B candidate'; END IF;
+END $$;
+SELECT current_database()||'_recv_read' AS rr,current_database()||'_recv_owner' AS ro \gset
+CREATE ROLE :"rr" LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+CREATE ROLE :"ro" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+SELECT current_database() AS db \gset
+GRANT CONNECT ON DATABASE :"db" TO :"rr";
+GRANT USAGE ON SCHEMA kopra TO :"rr",:"ro";
+GRANT SELECT(id,active,role_code) ON kopra.users TO :"ro";
+GRANT SELECT(id,kind) ON kopra.partners TO :"ro";
+GRANT SELECT(id,credit_limit,disbursed,repaid,outstanding,pending,available_limit) ON kopra.v_kulakan_balances TO :"ro";
+GRANT SELECT(partner_id,current_amount,overdue_31_60,outstanding) ON kopra.v_kulakan_aging TO :"ro";
+GRANT SELECT(id,partner_id,amount,running_balance) ON kopra.v_kulakan_card TO :"ro";
+GRANT CREATE ON SCHEMA kopra TO :"ro";
+-- Draft: aging projection and card metadata require full view definition review before acceptance.
+CREATE FUNCTION kopra.receivables_read(p_actor bigint,p_partner bigint,p_kind text,p_limit integer,p_offset integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE result jsonb; partner_kind text;
+BEGIN
+ IF NOT EXISTS(SELECT FROM kopra.users u WHERE u.id=p_actor AND u.active AND u.role_code IN ('OWNER','ADMIN'))
+ THEN RAISE EXCEPTION 'Receivables access denied' USING ERRCODE='42501'; END IF;
+ IF p_partner IS NULL OR p_partner<=0 OR p_kind IS NULL OR p_kind NOT IN ('summary','aging','card')
+ OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000
+ THEN RAISE EXCEPTION 'Invalid query' USING ERRCODE='22023'; END IF;
+ SELECT p.kind::text INTO partner_kind FROM kopra.partners p WHERE p.id=p_partner;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Partner not found' USING ERRCODE='P0002'; END IF;
+ IF partner_kind<>'PENGUMPUL' THEN RETURN jsonb_build_object('applicable',false); END IF;
+ IF p_kind='summary' THEN
+ SELECT jsonb_build_object('creditLimit',b.credit_limit::text,'disbursed',b.disbursed::text,'repaid',b.repaid::text,'outstanding',b.outstanding::text,'pending',b.pending::text,'availableLimit',b.available_limit::text)
+ INTO STRICT result FROM kopra.v_kulakan_balances b WHERE b.id=p_partner;
+ ELSIF p_kind='aging' THEN
+ SELECT jsonb_build_object('currentAmount',a.current_amount::text,'overdue31To60',a.overdue_31_60::text,'outstanding',a.outstanding::text)
+ INTO STRICT result FROM kopra.v_kulakan_aging a WHERE a.partner_id=p_partner;
+ ELSE
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',c.id::text,'amount',c.amount::text,'runningBalance',c.running_balance::text) ORDER BY c.id),'[]'::jsonb)
+ INTO result FROM (SELECT id,amount,running_balance FROM kopra.v_kulakan_card WHERE partner_id=p_partner ORDER BY id LIMIT p_limit+1 OFFSET p_offset) c;
+ END IF;
+ RETURN jsonb_build_object('applicable',true,'data',result);
+END $$;
+REVOKE ALL ON FUNCTION kopra.receivables_read(bigint,bigint,text,integer,integer) FROM PUBLIC;
+ALTER FUNCTION kopra.receivables_read(bigint,bigint,text,integer,integer) OWNER TO :"ro";
+REVOKE CREATE ON SCHEMA kopra FROM :"ro";
+GRANT EXECUTE ON FUNCTION kopra.receivables_read(bigint,bigint,text,integer,integer) TO :"rr";
+INSERT INTO kopra.migrations(version,name) VALUES(13,'candidate restricted receivables read gateway');
+-- Intentionally rollback until full projection and ACL acceptance are implemented.
+ROLLBACK;
+\echo DRAFT ONLY: migration rolled back; not an acceptance PASS
