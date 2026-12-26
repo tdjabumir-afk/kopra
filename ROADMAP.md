@@ -317,3 +317,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 2026-12-26 — 3A.5C.4A.5A security view and role inventory script eba2f573976f6af630497e93c7a323351a7aab11; local execution pending. Catalog diagnostics only, not authenticated runtime acceptance.
 
 - 2026-12-26 — 3A.5C.4A.5A operator output for eba2f57: five security views false under postgres, ten candidate roles present with no superuser/createdb/createrole/bypassrls flags, manifest 1–12, receivables gateway absent, ROLLBACK. Inspect view definitions and identity predicates before interpreting false as ACL failure. Runtime acceptance pending.
+
+- ✅ 2026-12-26 — 3A.5C.4A.5A security view role-context verification: operator psql output BEGIN READ ONLY / SET LOCAL ROLE / RESET ROLE / ROLLBACK, master_read, master_create, master_edit, master_status and auth all true (5/5). Prior diagnostic script eba2f57 and evidence commit 59ce0c4. Exact checkout not independently confirmed. No ACL changes. Actual authenticated runtime sessions and migration 013 remain pending.
