@@ -294,3 +294,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 2026-12-26 — 3A.5C.2: preview improvements ec74615; transaction dates, month filter and count, aging colors, responsive cards, disabled return placeholder. Browser filter and mobile verification pending. No backend or database changes.
 
 - [ ] 2026-12-26 — 3A.5C.3A: isolated UI API client 03fc31a prepares summary, aging, card paths and response validation; injected authenticated GET transport only, not wired to existing UI. Tests and HTTP acceptance pending. Operator 11:21 screenshots show desktop preview and all-period three rows, aging indicators partially visible; filtered and mobile tests not verified. Migration 013 and live integration remain blocked.
+
+- [ ] 2026-12-26 — 3A.5C.3B: nine isolated API client contract tests added in 21ebeaf; exact bigint, monetary strings, summary/aging/card, noncollector, malformed responses, transport and errors. Operator Node execution pending; no live HTTP/database acceptance.
