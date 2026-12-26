@@ -12,6 +12,9 @@ import {parseVillageQuery} from '../../backend/src/village-catalog.js';
 
 const PREVIEW_PORT=3096;
 const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/index.html',['index.html','text/html; charset=utf-8']],['/style.css',['style.css','text/css; charset=utf-8']],['/app.mjs',['app.mjs','text/javascript; charset=utf-8']],['/client.mjs',['client.mjs','text/javascript; charset=utf-8']]]);
+assets.set('/receivables-preview.html',['receivables-preview.html','text/html; charset=utf-8']);
+assets.set('/receivables-preview.css',['receivables-preview.css','text/css; charset=utf-8']);
+assets.set('/receivables-preview.js',['receivables-preview.js','text/javascript; charset=utf-8']);
 const kinds={PETANI:'PTN',PENGUMPUL:'PGL',PEMBELI:'PBL'};
 const villages={'1':['Marlasi','Aru'],'2':['Kompani','Aru'],'3':['Batu Goyang','Aru']};
 const user={id:'1',username:'demo',name:'Admin Demo',role:'ADMIN'};
