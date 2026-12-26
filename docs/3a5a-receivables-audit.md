@@ -1,7 +1,7 @@
 # 3A.5A — Audit fondasi piutang dan kulakan pelanggan
 
 Baseline: main f020584ff07a04d7e24ffbdc2f3ac682689c454d (3A.4 complete, 2026-12-26).
-Status: source review and isolated test implementation; local PostgreSQL acceptance pending.
+Status: isolated PostgreSQL audit PASS 8/8 on 2026-12-26 (operator Windows 10:31). Audit findings remain open; no finance write API activation.
 
 ## Scope and accounting contract
 
@@ -33,4 +33,9 @@ The tests cover collector/role restrictions, credit reservations, payout rollbac
 
 ## Next steps
 
-3A.5B: design a restricted read-only per-partner summary/aging/card contract with exact strings, pagination, allowlisted projection, role enforcement and isolated testing. 3A.5C: customer balance UI and real browser/DB acceptance. No financial mutation endpoint, production schema, existing customer UI changes, or ARUshop changes in 3A.5A. Actual Windows/PostgreSQL acceptance required before marking 3A.5A complete.
+3A.5B: design a restricted read-only per-partner summary/aging/card contract with exact strings, pagination, allowlisted projection, role enforcement and isolated testing. 3A.5C: customer balance UI and real browser/DB acceptance. No financial mutation endpoint, production schema, existing customer UI changes, or ARUshop changes in 3A.5A. Actual Windows/PostgreSQL acceptance completed for the audit scope; mutation controls must remain closed until separately verified.
+
+
+## Operator acceptance — 2026-12-26
+
+Windows PowerShell screenshot at 10:31 shows corrected SQL gate 1–8/8 PASS (line 174 matches source d4b7387, exact checkout SHA not shown), report ACL PASS (11 checks in script), reconciliation 9/9, rollback with zero fixture rows and zero differences, isolated migrations 1–12 and seven prior database identity/manifest checks preserved. The known raw cash repayment idempotency gap was reproduced and rolled back. The screenshot establishes audit acceptance, not resolution of that finding or authorization for finance mutations. Earlier screenshot at 10:30 shows 3A.4B.2 legacy HTTP regression 2/2, 14/14, RBAC 6/6 and cleanup PASS.
