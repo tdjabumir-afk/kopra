@@ -292,3 +292,5 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - 2026-12-26 11:18 — 3A.5C.1 desktop preview partial verification: operator Chrome screenshot of local receivables-preview.html shows simulation notice, four summary cards (5m outstanding, 10m limit, 2m pending, 3m available), 70% meter and aging heading. Source preview 9943cbf; exact checkout SHA not visible. Lower table and mobile layout not yet verified. No live integration or full acceptance claimed.
 
 - [ ] 2026-12-26 — 3A.5C.2: preview improvements ec74615; transaction dates, month filter and count, aging colors, responsive cards, disabled return placeholder. Browser filter and mobile verification pending. No backend or database changes.
+
+- [ ] 2026-12-26 — 3A.5C.3A: isolated UI API client 03fc31a prepares summary, aging, card paths and response validation; injected authenticated GET transport only, not wired to existing UI. Tests and HTTP acceptance pending. Operator 11:21 screenshots show desktop preview and all-period three rows, aging indicators partially visible; filtered and mobile tests not verified. Migration 013 and live integration remain blocked.
