@@ -346,3 +346,6 @@ Tahap 11A/11K — audit increment 1 (2026-12-27): baseline f248e78 (156/156 back
 
 
 Tahap 11 — readiness sandbox (2026-12-27): bukti screenshot operator Windows menunjukkan TCP loopback 5434 sukses, autentikasi postgres dengan transaksi READ ONLY berhasil, PostgreSQL 18.4, data_directory D:/PROJECT/kopra-audit-pg18, v1_db_exists=f. Target baru belum dibuat; tidak ada reset/password change atau migrasi. Bukti hanya readiness cluster, bukan ACL runtime atau audit transaksi. Langkah berikut: checkout kandidat 878ee04 di folder audit terpisah, provision fresh 001–014 dengan guard resmi.
+
+
+Tahap 11 — provisioning live sandbox (2026-12-27): screenshot operator Windows membuktikan checkout 878ee04 (build/kopra-v1), npm ci 14 packages/0 vulnerabilities reported, folder D:/PROJECT/KOPRA-V1-AUDIT, replay 001–014 selesai pada kopra_test_v1_build/5434, pesan `Candidate provisioned; restricted roles and Owner verified. Not a final audit or production activation.`. Provisioner melakukan login role auth/ops restricted, manifest/ops ACL gate dan verifikasi hash Owner. ✅ provisioning/role startup readiness scope saja; belum HTTP synthetic, financial reconciliation setelah transaksi, browser atau integrasi ARUshop. Tidak ada password dicatat; tidak ada perubahan ARUshop/database lama. Berikutnya start loopback 3098 dan synthetic audit 10 kelompok pada fresh candidate.
