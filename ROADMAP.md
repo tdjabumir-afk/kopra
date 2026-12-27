@@ -309,11 +309,11 @@ User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; 
 | Tahap | Status build | Bukti / pekerjaan tersisa |
 |---|---|---|
 | 3 Master data | 🟠 | Kandidat CRUD pelanggan/pembeli (gateway 009–011), desa, gudang, harga, karyawan dan role; UI pelanggan lama dipertahankan. Guided picker kandidat, skrip provisioning/launch 1–14 tersedia; runtime/audit live pending. |
-| 4 Kasir pembelian | 🟠 | Kandidat buat/validasi/tolak nota, bayar, daftar dan cetak nota sandbox; guided picker kandidat tersedia; live acceptance pending. |
+| 4 Kasir pembelian | 🟠 | Kandidat buat/validasi/tolak nota, bayar, daftar dan cetak nota sandbox; guided picker dan input kg exact, koreksi OWNER nota sah terbatas stok utuh/tanpa pembayaran/perubahan HPP; live acceptance pending. |
 | 5 Piutang | 🟠 | Kontrak pengajuan/persetujuan/cair/potong/pelunasan dan proyeksi saldo/aging/kartu; DB live belum diterapkan. |
 | 6 Gudang | 🟠 | Kontrak transfer/adjustment, lot/kartu stok/HPP; acceptance belum ada. |
-| 7 Penjualan | 🟠 | Kandidat draft/batal/kirim/terima pembayaran, susut jual 7%, biaya transport/tenaga kerja, faktur dan laba per penjualan; belum uji live; koreksi biaya/pre-delivery policy pending. |
-| 8 Akuntansi | 🟠 | Kandidat pengeluaran, mutasi kas, jurnal, COA, laporan, tutup buku WIT snapshot immutable; kebijakan koreksi dan audit nyata pending. |
+| 7 Penjualan | 🟠 | Kandidat draft/batal/kirim/terima pembayaran, susut jual 7%, biaya transport/tenaga kerja, faktur dan laba per penjualan; biaya pada draft/delivered, koreksi expense OWNER; pembatalan draft saja, return delivered di luar policy V1; live pending. |
+| 8 Akuntansi | 🟠 | Kandidat pengeluaran, mutasi kas, jurnal, COA, laporan, tutup buku WIT snapshot immutable; buku besar per akun dan koreksi expense append-only tersedia; audit nyata pending. |
 | 9 Dashboard/laporan | 🟠 | Dashboard KPI/grafik, laporan, print nota/faktur sandbox, CSV dan Excel native halaman aktif. Filter per mitra/periode WIT, Excel dan preview PDF semua hasil filter (maks. 2.000) tersedia; UAT pending. |
 | 10 Integrasi ARUshop | ⬜ | Belum dimulai. ARUshop tidak diubah. |
 | 11 Audit final | ⬜ | Ditunda sampai seluruh implementasi selesai. |
@@ -332,3 +332,6 @@ Increment 4 (2026-12-27): pemilih referensi transaksi sesuai role, status, jenis
 
 
 Increment 5 (2026-12-27): provisioning kandidat baru 1–14 checksum/guard, marker database, role runtime SCRAM dan bootstrap Owner atomik, inspect read-only, launcher loopback, runbook audit dan CI source checks. Backend 146/146 PASS (5 tes provisioner dan 17 tes build), UI kontrak 25/25 PASS, syntax PASS. PostgreSQL/PowerShell nyata dan hasil GitHub CI belum diverifikasi; bukan audit final. Commit [`67c38d4`](https://github.com/tdjabumir-afk/kopra/commit/67c38d4f47d23467d951a777cda9cace455564c6). Runbook pada branch build: `docs/v1-sandbox-runbook.md`. Tidak mengubah database atau ARUshop. Berikutnya: koreksi transaksi keuangan dan rencana integrasi/deployment terisolasi.
+
+
+Increment 6 (2026-12-27): OWNER-only koreksi nota pembelian sah (stok utuh, tanpa pembayaran atau aktivitas pool yang mengubah HPP, jurnal balik dan stock move immutable link), koreksi pengeluaran atas dana kembali/salah catat, biaya transport/tenaga kerja draft/delivered, status reversal, buku besar per akun, grafik pembelian bersih/penjualan, input kg exact. 41 operasi, 44 model baca. Backend 150/150 PASS (21 build + 5 provisioner), UI kontrak 25/25 PASS, syntax/generator PASS. Commit [`5f150af`](https://github.com/tdjabumir-afk/kopra/commit/5f150afbe4d70b10073016df847803bd28dfa7c0). Kebijakan V1 konservatif: kasus nota berbayar/stock movement atau retur delivered tidak diotomasi; review akuntansi manual diperlukan. SQL 014 rollback-only; belum uji PostgreSQL/browser nyata. Tidak mengubah database atau ARUshop. Berikutnya: rencana integrasi dan deployment terisolasi, audit harness/checklist.
