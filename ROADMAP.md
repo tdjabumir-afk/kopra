@@ -308,13 +308,13 @@ User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; 
 
 | Tahap | Status build | Bukti / pekerjaan tersisa |
 |---|---|---|
-| 3 Master data | 🟠 | Kandidat CRUD pelanggan/pembeli (gateway 009–011), desa, gudang, harga, karyawan dan role; UI pelanggan lama dipertahankan. Guided UI, stabilisasi runtime/audit 013–014 pending. |
-| 4 Kasir pembelian | 🟠 | Kandidat buat/validasi/tolak nota, bayar, daftar dan cetak nota sandbox; guided workflow dan live acceptance pending. |
+| 3 Master data | 🟠 | Kandidat CRUD pelanggan/pembeli (gateway 009–011), desa, gudang, harga, karyawan dan role; UI pelanggan lama dipertahankan. Guided picker kandidat, stabilisasi runtime/audit 013–014 pending. |
+| 4 Kasir pembelian | 🟠 | Kandidat buat/validasi/tolak nota, bayar, daftar dan cetak nota sandbox; guided picker kandidat tersedia; live acceptance pending. |
 | 5 Piutang | 🟠 | Kontrak pengajuan/persetujuan/cair/potong/pelunasan dan proyeksi saldo/aging/kartu; DB live belum diterapkan. |
 | 6 Gudang | 🟠 | Kontrak transfer/adjustment, lot/kartu stok/HPP; acceptance belum ada. |
 | 7 Penjualan | 🟠 | Kandidat draft/batal/kirim/terima pembayaran, susut jual 7%, biaya transport/tenaga kerja, faktur dan laba per penjualan; belum uji live; koreksi biaya/pre-delivery policy pending. |
 | 8 Akuntansi | 🟠 | Kandidat pengeluaran, mutasi kas, jurnal, COA, laporan, tutup buku WIT snapshot immutable; kebijakan koreksi dan audit nyata pending. |
-| 9 Dashboard/laporan | 🟠 | Dashboard KPI/grafik, laporan, print nota/faktur sandbox, CSV dan Excel native halaman aktif. PDF via browser print, filter/ekspor menyeluruh dan UAT pending. |
+| 9 Dashboard/laporan | 🟠 | Dashboard KPI/grafik, laporan, print nota/faktur sandbox, CSV dan Excel native halaman aktif. Filter per mitra/periode WIT, Excel dan preview PDF semua hasil filter (maks. 2.000) tersedia; UAT pending. |
 | 10 Integrasi ARUshop | ⬜ | Belum dimulai. ARUshop tidak diubah. |
 | 11 Audit final | ⬜ | Ditunda sampai seluruh implementasi selesai. |
 | 12 Deployment | ⬜ | Tidak boleh sebelum audit final dan approval aktivasi. |
@@ -326,3 +326,6 @@ Commit implementasi kandidat: [`0d58176`](https://github.com/tdjabumir-afk/kopra
 Increment 2 (2026-12-27): susut jual 7% pada generated total kandidat 014, berat fisik tetap terpisah dari berat bayar; preview berat pembelian/penjualan exact bigint; preparer replay 007–014 checksum dan guard target. Uji ulang backend 133/133 PASS (9 tes build). Tidak ada migrasi dijalankan; bukan live PostgreSQL/browser acceptance. Commit [`3230651`](https://github.com/tdjabumir-afk/kopra/commit/32306514b61767715bdc015087c6f1778ff77c2a).
 
 Increment 3 (2026-12-27): master data CRUD via gateway 009–011, desa/gudang, karyawan OWNER-only, biaya dan laba penjualan, tutup buku WIT, dashboard KPI/grafik, nota/faktur sandbox, native XLSX halaman aktif. Total 39 command, 40 read model. Backend 138/138 PASS (14 tes build), UI kontrak existing 25/25, workbook openpyxl PASS; bukan live PostgreSQL/browser. Commit [`fb9a75c`](https://github.com/tdjabumir-afk/kopra/commit/fb9a75c7c244db81648d660a529125816dbe955b). Tidak ada perubahan database atau ARUshop. Tahap berikut: guided workflow, per-partner/report filters/export, sandbox provisioning dan rancangan integrasi terisolasi.
+
+
+Increment 4 (2026-12-27): pemilih referensi transaksi sesuai role, status, jenis mitra dan master data; versi profil otomatis; filter kartu piutang/laporan per mitra dan periode WIT, pencarian literal, ekspor Excel dan preview PDF seluruh filter maksimal 2.000 baris (ditolak bila lebih). Backend 141/141 PASS (17 tes build), UI kontrak existing 25/25 PASS, SQL generated dan syntax PASS. Bukan live PostgreSQL/browser/PDF audit. Commit [`3215c89`](https://github.com/tdjabumir-afk/kopra/commit/3215c8968d160f846862644c328464fff311abf0). Tidak ada migrasi yang dijalankan atau perubahan ARUshop. Berikutnya: sandbox provisioning, kebijakan/koreksi keuangan, integration/deployment plan.
