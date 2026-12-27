@@ -8,12 +8,12 @@ const draft=picker('purchases',{status:'DRAFT'}), validated=picker('purchases',{
 const map={
  create_partner:{village:villages},edit_partner:{id:profiles,village:villages},edit_partner_phone:{id:profiles},edit_partner_bank:{id:profiles},set_partner_active:{id:profiles},
  v1_edit_village:{id:villages},v1_edit_warehouse:{id:picker('warehouses')},v1_reset_employee_password:{id:employees},v1_set_employee:{id:employees},
- new_purchase:{partner:suppliers,warehouse:warehouses},validate_purchase:{id:draft},reject_purchase:{id:draft},
+ new_purchase:{partner:suppliers,warehouse:warehouses},validate_purchase:{id:draft},reject_purchase:{id:draft},v1_void_purchase:{id:validated},
  close_shift:{id:picker('shifts',{status:'OPEN'})},review_shift:{id:picker('shifts',{status:'REVIEW'})},
  new_advance:{partner:collectors},approve_advance:{id:picker('advances',{status:'PENDING'})},disburse_advance:{id:picker('advances',{status:'APPROVED'})},
  request_settlement:{purchase:validated},approve_settlement:{id:picker('settlements',{status:'PENDING'})},repay_advance:{partner:collectors},pay_purchase:{purchase:validated},
  new_adjustment:{lot:lots},approve_adjustment:{id:picker('adjustments',{status:'PENDING'})},move_stock:{lot:lots,warehouse:warehouses},
- new_sale:{buyer:buyers,lot:lots},cancel_sale:{id:saleDraft},deliver_sale:{id:saleDraft},v1_record_sale_cost:{sale:delivered},receive_sale:{sale:delivered},reverse_payment:{id:picker('payments')}
+ new_sale:{buyer:buyers,lot:lots},cancel_sale:{id:saleDraft},deliver_sale:{id:saleDraft},v1_record_sale_cost:{sale:picker('sales')},receive_sale:{sale:delivered},reverse_payment:{id:picker('payments',{status:'POSTED'})},v1_reverse_expense:{id:picker('expenses',{status:'POSTED'})}
 };
 export const pickerFor=(action,field)=>Object.hasOwn(map,action)&&Object.hasOwn(map[action],field)?map[action][field]:null;
 export const partnerFilterFor=(report,field)=>field==='partnerId'?picker('suppliers',{},report.startsWith('kulakan-')?['PENGUMPUL']:['PETANI','PENGUMPUL']):field==='buyerId'?picker('suppliers',{kind:'PEMBELI'}):field==='warehouseId'?picker('warehouses'):null;

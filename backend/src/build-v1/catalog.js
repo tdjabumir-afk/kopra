@@ -22,6 +22,7 @@ export const operations=Object.freeze({
  new_purchase:make('purchase','Buat nota timbang',[A,T],[id('partner','ID pemasok'),id('warehouse','ID gudang'),grade,gram('gross','Bruto (gram)'),nonneg('tare','Tara (gram)'),f('sacks','count','Jumlah karung'),opt('notes','Catatan')]),
  validate_purchase:make('purchase','Validasi nota',[A],[id('id','ID nota')]),
  reject_purchase:make('purchase','Tolak nota draft',[A],[id('id','ID nota')],'void'),
+ v1_void_purchase:make('purchase','Koreksi nota sah (belum dibayar, stok utuh)',[],[id('id','ID nota'),txt('reason','Alasan koreksi'),proof]),
  open_shift:make('cash','Buka shift',[K],[]),
  close_shift:make('cash','Tutup shift',[K],[id('id','ID shift'),nonneg('physical','Kas fisik (Rp)')],'void'),
  review_shift:make('cash','Review selisih shift',[A],[id('id','ID shift')],'void'),
@@ -44,7 +45,8 @@ export const operations=Object.freeze({
  receive_sale:make('sale','Terima pembayaran penjualan',[K],[id('sale','ID penjualan'),rup('amount','Nominal (Rp)'),acc,optProof]),
  reverse_payment:make('cash','Koreksi pembayaran',[],[id('id','ID pembayaran'),txt('reason','Alasan'),proof]),
  v1_close_period:make('accounting','Tutup buku bulan lalu',[],[f('month','date','Tanggal awal bulan (YYYY-MM-01)')],'void'),
- record_expense:make('accounting','Catat pengeluaran',[K,F],[txt('category','Kategori'),txt('notes','Keterangan'),rup('amount','Nominal (Rp)'),acc,optProof])
+ record_expense:make('accounting','Catat pengeluaran',[K,F],[txt('category','Kategori'),txt('notes','Keterangan'),rup('amount','Nominal (Rp)'),acc,optProof]),
+ v1_reverse_expense:make('accounting','Koreksi pengeluaran / dana kembali',[],[id('id','ID pengeluaran'),txt('reason','Alasan koreksi'),proof])
 });
 // Freeze nested descriptors so a caller cannot alter authorization/validation.
 for(const op of Object.values(operations)){for(const field of op.fields)Object.freeze(field);Object.freeze(op.fields);Object.freeze(op.roles);Object.freeze(op);}
