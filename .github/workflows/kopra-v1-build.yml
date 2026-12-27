@@ -1,0 +1,28 @@
+name: KOPRA V1 candidate source checks
+on:
+  push:
+    branches: [build/kopra-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    if: github.ref == 'refs/heads/build/kopra-v1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --prefix backend
+      - run: npm test --prefix backend
+      - run: node --test frontend/customer/customer.test.mjs frontend/customer/receivables-client.test.mjs frontend/customer/receivables-navigation.test.mjs
+      - name: Syntax and SQL generator checks
+        run: |
+          set -euo pipefail
+          for file in backend/src/build-v1/*.js frontend/workbench/*.js; do node --check "$file"; done
+          node backend/src/build-v1/generate-sql.js --write
+          git diff --exit-code -- database/build/014_operation_gateway.sql

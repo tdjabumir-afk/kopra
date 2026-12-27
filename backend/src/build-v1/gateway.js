@@ -8,6 +8,7 @@ const invalid=()=>Object.assign(Error('INVALID_REQUEST'),{status:400});
 export function validateConfig(config){const d=config?.db;if(d?.host!=='127.0.0.1'||d.port!==5434||d.database!==dbName||d.user!==role)throw unavailable();}
 export async function checkIdentity(c,write){
  const {rows:[r]}=await c.query(`SELECT current_database() AS db,current_user AS role,session_user AS session_role,inet_server_port() AS port,host(inet_server_addr()) AS host,current_setting('server_version_num')::int AS version,current_setting('transaction_read_only') AS ro,current_setting('transaction_isolation') AS isolation,
+ (SELECT shobj_description(d.oid,'pg_database')='KOPRA V1 isolated candidate; fresh build only' AND pg_get_userbyid(d.datdba)='postgres' FROM pg_database d WHERE d.datname=current_database()) AS candidate_marker,
  (SELECT count(*)=1 FROM pg_roles WHERE rolname=current_user AND rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR rolinherit)) AS flags,
  NOT EXISTS(SELECT FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member OR r.oid=m.roleid WHERE r.rolname=current_user) AS no_memberships,
  NOT EXISTS(SELECT FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname<>'information_schema' AND has_schema_privilege(current_user,n.oid,'CREATE')) AS no_schema_create,
@@ -16,7 +17,7 @@ export async function checkIdentity(c,write){
  NOT EXISTS(SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kopra' AND c.relkind='S' AND has_sequence_privilege(current_user,c.oid,'USAGE,SELECT,UPDATE')) AS no_sequences,
  NOT EXISTS(SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='kopra' AND p.oid NOT IN (to_regprocedure('kopra.v1_execute(bigint,uuid,text,jsonb)'),to_regprocedure('kopra.v1_read(bigint,text,integer,integer,jsonb)')) AND has_function_privilege(current_user,p.oid,'EXECUTE')) AS no_other_functions,
  has_function_privilege(current_user,'kopra.v1_execute(bigint,uuid,text,jsonb)','EXECUTE') AND has_function_privilege(current_user,'kopra.v1_read(bigint,text,integer,integer,jsonb)','EXECUTE') AS gateway_access`);
- if(r?.db!==dbName||r.role!==role||r.session_role!==role||r.port!==5434||r.host!=='127.0.0.1'||r.version<180000||r.version>=190000||r.ro!==(write?'off':'on')||r.isolation!=='read committed'||!['flags','no_memberships','no_schema_create','no_db_create','no_table_access','no_sequences','no_other_functions','gateway_access'].every(k=>r[k]===true))throw unavailable();
+ if(r?.db!==dbName||r.role!==role||r.session_role!==role||r.port!==5434||r.host!=='127.0.0.1'||r.version<180000||r.version>=190000||r.ro!==(write?'off':'on')||r.isolation!=='read committed'||!['candidate_marker','flags','no_memberships','no_schema_create','no_db_create','no_table_access','no_sequences','no_other_functions','gateway_access'].every(k=>r[k]===true))throw unavailable();
  const {rows}=await c.query('SELECT version FROM kopra.migrations ORDER BY version');if(rows.length!==14||rows.some((x,i)=>x.version!==i+1))throw unavailable();
 }
 export async function transaction(pool,config,write,fn){validateConfig(config);const c=await pool.connect();let begun=false,discard=false;try{

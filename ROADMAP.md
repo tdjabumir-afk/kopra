@@ -374,3 +374,5 @@ Increment 3 (2026-12-27): master data, karyawan, biaya dan laba penjualan, tutup
 Uji Increment 3: backend 138/138 (14 tes build), UI kontrak existing 25/25, native workbook openpyxl PASS; hanya otomatis/unit/mock.
 
 Increment 4 (2026-12-27): pemilih referensi transaksi sesuai role, status, jenis mitra dan master data; versi profil otomatis; filter kartu piutang/laporan per mitra dan periode WIT, pencarian literal, ekspor Excel dan preview PDF seluruh filter maksimal 2.000 baris (ditolak bila lebih). Backend 141/141 PASS (17 tes build); UI kontrak existing 25/25 PASS; SQL generated dan syntax PASS. Bukan live PostgreSQL/browser/PDF audit. Tidak ada migrasi yang dijalankan atau perubahan ARUshop. Berikutnya: sandbox provisioning, koreksi keuangan, integration/deployment plan.
+
+Increment 5 (2026-12-27): provisioning kandidat baru 1–14 checksum/guard, marker database, role runtime SCRAM dan bootstrap Owner atomik, inspect read-only, launcher loopback, runbook audit dan CI source checks. Backend 146/146 PASS, UI kontrak 25/25 PASS, syntax PASS. PostgreSQL/PowerShell nyata belum dijalankan; bukan audit final. Tidak mengubah database atau ARUshop.

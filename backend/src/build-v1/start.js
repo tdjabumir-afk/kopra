@@ -2,8 +2,8 @@ import {createPool} from '../db.js';
 import {buildV1Server} from './http.js';
 if(process.env.KOPRA_V1_SANDBOX!=='I_UNDERSTAND_CANDIDATE_ONLY')throw Error('V1 candidate requires explicit opt-in; no production target supported.');
 const authPass=process.env.KOPRA_V1_AUTH_PASSWORD,opsPass=process.env.KOPRA_V1_OPS_PASSWORD;
-if(!authPass||!opsPass||authPass===opsPass)throw Error('Separate local role credentials required.');
-const db={host:'127.0.0.1',port:5434,database:'kopra_test_v1_build'};
+if(!/^[\x21-\x7e]{16,128}$/.test(authPass??'')||!/^[\x21-\x7e]{16,128}$/.test(opsPass??'')||authPass===opsPass)throw Error('Separate local role credentials required.');
+const db={host:'127.0.0.1',port:5434,ssl:false,database:'kopra_test_v1_build'};
 const opsConfig={db:{...db,user:db.database+'_ops',password:opsPass}},authConfig={db:{...db,user:db.database+'_auth',password:authPass}};
 const opsPool=createPool(opsConfig),authPool=createPool(authConfig);
 let server;try{server=await buildV1Server({opsPool,authPool,opsConfig,authConfig});await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(3098,'127.0.0.1',resolve)});console.log('KOPRA candidate: http://127.0.0.1:3098');}catch(e){console.error('V1 candidate unavailable:',e.code??'STARTUP_GATE_FAILED');await Promise.allSettled([opsPool.end(),authPool.end()]);process.exitCode=1;}
