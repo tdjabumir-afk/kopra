@@ -53,3 +53,15 @@ test('runtime recovery accepts existing short admin but never short or shared ru
  const result=spawnSync(process.execPath,[fileURLToPath(script),'--rotate-runtime-credentials'],{env:{...process.env,...env,KOPRA_V1_SANDBOX:'I_UNDERSTAND_CANDIDATE_ONLY',KOPRA_V1_AUTH_PASSWORD:'abc'},encoding:'utf8'});
  assert.equal(result.status,1);assert.match(result.stderr,/RUNTIME_PASSWORD_REQUIRED/);
 });
+
+test('Owner recovery refuses short password and missing opt-in before any database connection',()=>{
+ const script=new URL('../src/build-v1/provision.js',import.meta.url);
+ const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('KOPRA_V1_')));
+ for(const [settings,code] of [
+  [{...env,...secrets},'OPT_IN_REQUIRED'],
+  [{...env,...secrets,KOPRA_V1_SANDBOX:'I_UNDERSTAND_CANDIDATE_ONLY',KOPRA_V1_OWNER_PASSWORD:'abc'},'OWNER_PASSWORD_REQUIRED']
+ ]){
+  const r=spawnSync(process.execPath,[fileURLToPath(script),'--reset-owner'],{env:settings,encoding:'utf8'});
+  assert.equal(r.status,1);assert.match(r.stderr,new RegExp(code));
+ }
+});

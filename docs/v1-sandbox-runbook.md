@@ -37,6 +37,15 @@ Jika startup berhenti pada `Separate local role credentials required`, jangan ul
 
 Masukkan password postgres **sandbox 5434 yang sudah ada**, bukan password Owner. Script membuat dua password independen acak 32 byte, menyimpan dalam Windows DPAPI pengguna saat ini di `%LOCALAPPDATA%\KOPRA-V1-AUDIT\runtime-credentials.json`, kemudian mengganti hanya verifier SCRAM dua role V1 dalam satu transaksi. File terenkripsi dibuat dan dibaca kembali sebelum perubahan DB. Target, manifest, role flags, membership, Owner tunggal, tabel utama kosong dan tidak ada koneksi client lain diperiksa. Admin, Owner, data dan role lain tidak diubah. Jangan kirim file kredensial atau password ke chat/Git. DPAPI tidak melindungi dari kompromi akun Windows yang sama. Bila gagal, jangan provision ulang; simpan file dan laporkan kode STOP. `-Resume` menggunakan kredensial terenkripsi yang sama setelah penyebab diperiksa; tidak membuat password lain. Tidak untuk database berisi data bisnis atau produksi.
 
+## 2C — Reset Owner jika password aplikasi lupa (sandbox kosong saja)
+Tutup backend kandidat (Ctrl+C), pastikan cluster audit 5434 masih berjalan. Setelah recovery runtime 2B berhasil, jalankan:
+
+```powershell
+.\scripts\reset-kopra-v1-owner.ps1
+```
+
+Masukkan password postgres sandbox lama, password Owner baru minimal 12 karakter dan konfirmasi. Tool memakai role runtime DPAPI yang sudah ada. Guard target/marker/manifest, tidak ada koneksi lain, satu Owner aktif dan tabel utama kosong, lalu update hash Owner dan catatan audit admin secara atomik; verifikasi melalui role restricted. Tidak mengganti password PostgreSQL, role runtime atau data transaksi. Restart backend sebelum login. Jika STOP, periksa kode sebelum mencoba lagi; bila verifikasi setelah commit gagal, password mungkin sudah berubah. Jangan gunakan untuk database berisi data bisnis.
+
 ## 3 — Menjalankan kandidat setelah provisioning
 ```powershell
 .\scripts\start-kopra-v1.ps1

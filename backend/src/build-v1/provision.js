@@ -125,6 +125,25 @@ async function rotateRuntime(secrets){
  }catch(e){if(begun)await c.query('ROLLBACK').catch(()=>{});throw e;}finally{await c.end();}
  await verifyRuntime(secrets);
 }
+// Explicit recovery of the initial sandbox Owner only, with the server stopped.
+async function resetOwner(secrets){
+ const c=clientFor(target,secrets.admin);await c.connect();let begun=false;
+ try{
+ await c.query('BEGIN READ WRITE');begun=true;await identify(c,target);
+ const {rows:[lock]}=await c.query('SELECT pg_try_advisory_xact_lock(883740129) locked');expect(lock.locked,'PROVISION_BUSY');
+ const {rows:[r]}=await c.query('SELECT array_agg(version ORDER BY version) versions FROM kopra.migrations');expect(exactManifest(r.versions,14),'MANIFEST_MISMATCH');
+ const {rows:[activity]}=await c.query("SELECT NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend') idle");expect(activity.idle,'SANDBOX_IN_USE');
+ await c.query('LOCK TABLE kopra.users, kopra.partners, kopra.journal_entries, kopra.sales IN SHARE ROW EXCLUSIVE MODE');
+ const {rows:[state]}=await c.query("SELECT (SELECT count(*)=1 AND bool_and(username='owner' AND role_code='OWNER' AND active) FROM kopra.users) owner_only,NOT EXISTS(SELECT FROM kopra.partners) empty_partners,NOT EXISTS(SELECT FROM kopra.journal_entries) empty_journal,NOT EXISTS(SELECT FROM kopra.sales) empty_sales");
+ expect(Object.values(state).every(v=>v===true),'NOT_FRESH_SANDBOX');
+ const hash=await hashPassword(secrets.owner);
+ const {rows}=await c.query("UPDATE kopra.users SET password_hash=$1 WHERE username='owner' AND role_code='OWNER' AND active RETURNING id,password_hash",[hash]);
+ expect(rows.length===1&&await verifyPassword(secrets.owner,rows[0].password_hash),'OWNER_RESET_FAILED');
+ await c.query("INSERT INTO kopra.audit_logs(actor_id,action,reference,detail) VALUES($1,'RECOVER_OWNER','V1_SANDBOX_014',jsonb_build_object('initiator','sandbox_postgres_admin'))",[rows[0].id]);
+ await c.query('COMMIT');begun=false;
+ }catch(e){if(begun)await c.query('ROLLBACK').catch(()=>{});throw e;}finally{await c.end();}
+ await verifyRuntime(secrets);
+}
 async function verifyRuntime(secrets){
  const configs={auth:{db:{...adminConfig(target,secrets.auth),user:target+'_auth'}},ops:{db:{...adminConfig(target,secrets.ops),user:target+'_ops'}}};
  const auth=new pg.Pool(configs.auth.db),ops=new pg.Pool(configs.ops.db);try{await checkGateway(ops,configs.ops);await checkAuthDatabase(auth,{authDb:configs.auth.db});const owner=await lookupUser(auth,'owner');expect(owner?.active===true&&owner.role_code==='OWNER'&&(secrets.owner===undefined||await verifyPassword(secrets.owner,owner.password_hash)),'OWNER_LOGIN_FAILED');}finally{await Promise.allSettled([auth.end(),ops.end()]);}
@@ -134,6 +153,7 @@ async function main(){
  const mode=process.argv[2];expect(process.env.KOPRA_V1_SANDBOX==='I_UNDERSTAND_CANDIDATE_ONLY','OPT_IN_REQUIRED');
  if(mode==='--inspect'){expect(process.argv.length===3&&process.env.KOPRA_V1_ADMIN_PASSWORD,'ADMIN_PASSWORD_REQUIRED');console.log(JSON.stringify(await inspect(process.env.KOPRA_V1_ADMIN_PASSWORD)));return;}
  if(mode==='--rotate-runtime-credentials'){expect(process.argv.length===3,'INVALID_MODE');await rotateRuntime(validateRotationSecrets(process.env));console.log('Sandbox runtime credentials rotated; both restricted connections verified. Owner unchanged.');return;}
+ if(mode==='--reset-owner'){expect(process.argv.length===3,'INVALID_MODE');await resetOwner(validateSecrets(process.env));console.log('PASS: Owner password reset and verified through restricted auth role. Runtime credentials unchanged.');return;}
  expect(['--provision-fresh','--initialize-fresh-credentials'].includes(mode),'INVALID_MODE');
  const secrets=validateSecrets(process.env);if(mode==='--provision-fresh'){
  expect(process.argv.length===4,'ABSOLUTE_PSQL_PATH_REQUIRED');const path=process.argv[3];checkPsql(path);const replay=buildProvisionReplay();
