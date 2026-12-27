@@ -15,25 +15,204 @@ END $$;
 ALTER TABLE kopra.sales ADD COLUMN shrink_pct numeric(5,2) NOT NULL DEFAULT 7 CHECK(shrink_pct=7), ADD COLUMN shrink_g bigint GENERATED ALWAYS AS (round(qty_g::numeric*0.07)::bigint) STORED, ADD COLUMN pay_g bigint GENERATED ALWAYS AS (qty_g-round(qty_g::numeric*0.07)::bigint) STORED;
 ALTER TABLE kopra.sales ALTER COLUMN total SET EXPRESSION AS (round((qty_g-round(qty_g::numeric*0.07))::numeric*price_per_kg/1000)::bigint);
 -- Existing new_sale/deliver_sale still reserve and deduct qty_g (physical grams) exactly once.
+
+CREATE VIEW kopra.v_v1_partner_profiles AS
+ SELECT id,code,name,kind,village_id,credit_limit,active,profile_version,phone IS NOT NULL AS has_phone,bank_account IS NOT NULL AS has_bank_account FROM kopra.partners;
+-- Normalized duplicate guards, target must be fresh. No deletion of master history.
+CREATE UNIQUE INDEX v1_village_identity ON kopra.villages(lower(btrim(name)),lower(btrim(island)));
+CREATE UNIQUE INDEX v1_warehouse_code ON kopra.warehouses(lower(btrim(code)));
+CREATE UNIQUE INDEX v1_user_username ON kopra.users(lower(username));
+CREATE FUNCTION kopra.v1_create_village(p_actor bigint,p_name text,p_island text) RETURNS bigint LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE result bigint;
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY['ADMIN']);
+ IF p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 1 AND 160 OR p_island IS NULL OR length(p_island)>160 THEN RAISE EXCEPTION 'Invalid village' USING ERRCODE='22023'; END IF;
+ INSERT INTO kopra.villages(name,island) VALUES(btrim(regexp_replace(p_name,'[[:space:]]+',' ','g')),btrim(regexp_replace(p_island,'[[:space:]]+',' ','g'))) RETURNING id INTO result;
+ PERFORM kopra.log_event(p_actor,'VILLAGE_CREATE',result::text); RETURN result;
+END $$;
+CREATE FUNCTION kopra.v1_edit_village(p_actor bigint,p_id bigint,p_name text,p_island text) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY['ADMIN']);
+ IF p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 1 AND 160 OR p_island IS NULL OR length(p_island)>160 THEN RAISE EXCEPTION 'Invalid village' USING ERRCODE='22023'; END IF;
+ UPDATE kopra.villages SET name=btrim(regexp_replace(p_name,'[[:space:]]+',' ','g')),island=btrim(regexp_replace(p_island,'[[:space:]]+',' ','g')) WHERE id=p_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Village not found' USING ERRCODE='P0002'; END IF;
+ PERFORM kopra.log_event(p_actor,'VILLAGE_EDIT',p_id::text);
+END $$;
+CREATE FUNCTION kopra.v1_create_warehouse(p_actor bigint,p_code text,p_name text) RETURNS bigint LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE result bigint;
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY['ADMIN']);
+ IF p_code IS NULL OR p_code !~ '^[A-Za-z0-9_-]{1,40}$' OR p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 1 AND 160 THEN RAISE EXCEPTION 'Invalid warehouse' USING ERRCODE='22023'; END IF;
+ INSERT INTO kopra.warehouses(code,name) VALUES(upper(p_code),btrim(p_name)) RETURNING id INTO result;
+ PERFORM kopra.log_event(p_actor,'WAREHOUSE_CREATE',result::text); RETURN result;
+END $$;
+CREATE FUNCTION kopra.v1_edit_warehouse(p_actor bigint,p_id bigint,p_name text,p_active boolean) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY['ADMIN']);
+ IF p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 1 AND 160 OR p_active IS NULL THEN RAISE EXCEPTION 'Invalid warehouse' USING ERRCODE='22023'; END IF;
+ IF NOT p_active AND (EXISTS(SELECT FROM kopra.stock_pools WHERE warehouse_id=p_id AND (qty_g<>0 OR value<>0)) OR EXISTS(SELECT FROM kopra.purchases WHERE warehouse_id=p_id AND status='DRAFT') OR EXISTS(SELECT FROM kopra.stock_lots l JOIN kopra.sales s ON s.lot_id=l.id WHERE l.warehouse_id=p_id AND s.status='DRAFT') OR EXISTS(SELECT FROM kopra.stock_lots l JOIN kopra.stock_adjustments a ON a.lot_id=l.id WHERE l.warehouse_id=p_id AND a.status='PENDING')) THEN RAISE EXCEPTION 'Open warehouse obligations' USING ERRCODE='55000'; END IF;
+ UPDATE kopra.warehouses SET name=btrim(p_name),active=p_active WHERE id=p_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Warehouse not found' USING ERRCODE='P0002'; END IF;
+ PERFORM kopra.log_event(p_actor,'WAREHOUSE_EDIT',p_id::text,jsonb_build_object('active',p_active));
+END $$;
+CREATE FUNCTION kopra.v1_create_employee(p_actor bigint,p_username text,p_name text,p_role text,p_hash text) RETURNS bigint LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE result bigint;
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY[]::text[]);
+ IF p_username IS NULL OR p_username !~ '^[a-z0-9_.-]{1,80}$' OR p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 1 AND 160 OR p_role IS NULL OR p_role NOT IN ('ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN') OR p_hash IS NULL OR p_hash !~ '^scrypt-v1[$][0-9a-f]{32}[$][0-9a-f]{64}$' THEN RAISE EXCEPTION 'Invalid employee' USING ERRCODE='22023'; END IF;
+ INSERT INTO kopra.users(username,name,role_code,password_hash) VALUES(p_username,btrim(p_name),p_role,p_hash) RETURNING id INTO result;
+ PERFORM kopra.log_event(p_actor,'EMPLOYEE_CREATE',result::text,jsonb_build_object('role',p_role)); RETURN result;
+END $$;
+CREATE FUNCTION kopra.v1_reset_employee_password(p_actor bigint,p_id bigint,p_hash text) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY[]::text[]);
+ IF p_hash IS NULL OR p_hash !~ '^scrypt-v1[$][0-9a-f]{32}[$][0-9a-f]{64}$' THEN RAISE EXCEPTION 'Invalid password hash' USING ERRCODE='22023'; END IF;
+ UPDATE kopra.users SET password_hash=p_hash WHERE id=p_id AND role_code<>'OWNER' AND id<>p_actor;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Employee not found or protected' USING ERRCODE='42501'; END IF;
+ PERFORM kopra.log_event(p_actor,'EMPLOYEE_PASSWORD_RESET',p_id::text);
+END $$;
+CREATE FUNCTION kopra.v1_set_employee(p_actor bigint,p_id bigint,p_name text,p_role text,p_active boolean) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY[]::text[]);
+ IF p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 1 AND 160 OR p_role IS NULL OR p_role NOT IN ('ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN') OR p_active IS NULL THEN RAISE EXCEPTION 'Invalid employee' USING ERRCODE='22023'; END IF;
+ IF (NOT p_active OR p_role<>'KASIR') AND EXISTS(SELECT FROM kopra.shifts WHERE cashier_id=p_id AND status IN ('OPEN','REVIEW')) THEN RAISE EXCEPTION 'Open cashier shift' USING ERRCODE='55000'; END IF;
+ UPDATE kopra.users SET name=btrim(p_name),role_code=p_role,active=p_active WHERE id=p_id AND role_code<>'OWNER' AND id<>p_actor;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Employee not found or protected' USING ERRCODE='42501'; END IF;
+ PERFORM kopra.log_event(p_actor,'EMPLOYEE_EDIT',p_id::text,jsonb_build_object('role',p_role,'active',p_active));
+END $$;
+
+
+CREATE TABLE kopra.v1_sale_cost_links(expense_id bigint PRIMARY KEY REFERENCES kopra.expenses(id),sale_id bigint NOT NULL REFERENCES kopra.sales(id),category text NOT NULL CHECK(category IN ('TRANSPORTASI','TENAGA_KERJA','LAINNYA')));
+CREATE INDEX v1_sale_cost_sale ON kopra.v1_sale_cost_links(sale_id);
+CREATE TRIGGER v1_sale_cost_immutable BEFORE UPDATE OR DELETE ON kopra.v1_sale_cost_links FOR EACH ROW EXECUTE FUNCTION kopra.immutable_record();
+CREATE FUNCTION kopra.v1_record_sale_cost(p_actor bigint,p_sale bigint,p_category text,p_notes text,p_amount bigint,p_account text,p_proof text) RETURNS bigint LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE eid bigint;
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY['KASIR','AKUNTAN']);
+ IF p_category IS NULL OR p_category NOT IN ('TRANSPORTASI','TENAGA_KERJA','LAINNYA') OR p_amount IS NULL OR p_amount<=0 THEN RAISE EXCEPTION 'Invalid sale cost' USING ERRCODE='22023'; END IF;
+ IF NOT EXISTS(SELECT FROM kopra.sales WHERE id=p_sale AND status='DELIVERED') THEN RAISE EXCEPTION 'Sale not delivered' USING ERRCODE='55000'; END IF;
+ eid:=kopra.record_expense(p_actor,'PENJUALAN:'||p_category,p_notes,p_amount,p_account,p_proof);
+ INSERT INTO kopra.v1_sale_cost_links(expense_id,sale_id,category) VALUES(eid,p_sale,p_category);
+ PERFORM kopra.log_event(p_actor,'SALE_COST',p_sale::text,jsonb_build_object('expense_id',eid,'category',p_category)); RETURN eid;
+END $$;
+CREATE VIEW kopra.v_v1_sale_costs AS SELECT l.expense_id,l.sale_id,l.category,e.notes,e.amount,e.created_at FROM kopra.v1_sale_cost_links l JOIN kopra.expenses e ON e.id=l.expense_id;
+CREATE VIEW kopra.v_v1_sale_profit AS
+ SELECT s.id,s.buyer_id,p.name AS buyer,s.qty_g,s.shrink_g,s.pay_g,s.total,s.cost,coalesce(c.transport,0) AS transport,coalesce(c.labour,0) AS labour,coalesce(c.other,0) AS other,s.total-s.cost AS gross_profit,s.total-s.cost-coalesce(c.total,0) AS net_profit
+ FROM kopra.sales s JOIN kopra.partners p ON p.id=s.buyer_id LEFT JOIN LATERAL (SELECT sum(amount) FILTER(WHERE category='TRANSPORTASI') AS transport,sum(amount) FILTER(WHERE category='TENAGA_KERJA') AS labour,sum(amount) FILTER(WHERE category='LAINNYA') AS other,sum(amount) AS total FROM kopra.v_v1_sale_costs WHERE sale_id=s.id) c ON true WHERE s.status='DELIVERED';
+-- Month close uses WIT (Asia/Jayapura), old periods only. Store immutable as-of
+-- account balances and block new journal entries into closed months. Corrections
+-- remain append-only in the current open period; no destructive reopening.
+CREATE TABLE kopra.v1_period_closures(month_start date PRIMARY KEY CHECK(extract(day FROM month_start)=1),closed_by bigint NOT NULL REFERENCES kopra.users(id),closed_at timestamptz NOT NULL DEFAULT now(),journal_count bigint NOT NULL,debit numeric NOT NULL,credit numeric NOT NULL,CHECK(debit=credit),snapshot jsonb NOT NULL);
+CREATE TRIGGER v1_period_immutable BEFORE UPDATE OR DELETE ON kopra.v1_period_closures FOR EACH ROW EXECUTE FUNCTION kopra.immutable_record();
+CREATE FUNCTION kopra.v1_guard_closed_journal() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN IF EXISTS(SELECT FROM kopra.v1_period_closures WHERE month_start=date_trunc('month',NEW.posted_at AT TIME ZONE 'Asia/Jayapura')::date) THEN RAISE EXCEPTION 'Accounting period closed' USING ERRCODE='55000'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER v1_journal_period_guard BEFORE INSERT ON kopra.journal_entries FOR EACH ROW EXECUTE FUNCTION kopra.v1_guard_closed_journal();
+REVOKE ALL ON FUNCTION kopra.v1_guard_closed_journal() FROM PUBLIC;
+CREATE FUNCTION kopra.v1_close_period(p_actor bigint,p_month date) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+DECLARE end_at timestamptz; jc bigint; balance_rows jsonb; d numeric; c numeric;
+BEGIN PERFORM kopra.check_actor(p_actor,ARRAY[]::text[]);
+ IF p_month IS NULL OR extract(day FROM p_month)<>1 OR p_month>=date_trunc('month',now() AT TIME ZONE 'Asia/Jayapura')::date THEN RAISE EXCEPTION 'Only past complete months may be closed' USING ERRCODE='22023'; END IF;
+ IF EXISTS(SELECT FROM kopra.v1_period_closures WHERE month_start=p_month) THEN RAISE EXCEPTION 'Already closed' USING ERRCODE='55000'; END IF;
+ IF (SELECT count(*) FROM kopra.v_reconciliation)<>9 OR EXISTS(SELECT FROM kopra.v_reconciliation WHERE difference IS DISTINCT FROM 0) THEN RAISE EXCEPTION 'Reconciliation failed' USING ERRCODE='23514'; END IF;
+ end_at:=(p_month+interval '1 month') AT TIME ZONE 'Asia/Jayapura';
+ SELECT count(*) INTO jc FROM kopra.journal_entries WHERE posted_at<end_at;
+ SELECT coalesce(sum(x.debit),0),coalesce(sum(x.credit),0),jsonb_agg(jsonb_build_object('code',x.code,'name',x.name,'kind',x.kind,'debit',x.debit::text,'credit',x.credit::text,'balance',(x.debit-x.credit)::text) ORDER BY x.code)
+ INTO d,c,balance_rows FROM (SELECT a.code,a.name,a.kind,coalesce(sum(l.debit) FILTER(WHERE j.posted_at<end_at),0) AS debit,coalesce(sum(l.credit) FILTER(WHERE j.posted_at<end_at),0) AS credit FROM kopra.accounts a LEFT JOIN kopra.journal_lines l ON l.account_code=a.code LEFT JOIN kopra.journal_entries j ON j.id=l.entry_id GROUP BY a.code,a.name,a.kind) x;
+ IF d<>c THEN RAISE EXCEPTION 'Unbalanced period' USING ERRCODE='23514'; END IF;
+ INSERT INTO kopra.v1_period_closures(month_start,closed_by,journal_count,debit,credit,snapshot) VALUES(p_month,p_actor,jc,d,c,balance_rows);
+ PERFORM kopra.log_event(p_actor,'PERIOD_CLOSE',p_month::text);
+END $$;
+CREATE VIEW kopra.v_v1_purchase_receipts AS SELECT p.id,'KPR-'||lpad(p.id::text,greatest(5,length(p.id::text)),'0') AS receipt_no,m.name AS partner,w.name AS warehouse,p.grade,p.gross_g,p.tare_g,p.net_g,p.shrink_g,p.pay_g,p.price_per_kg,p.total,p.paid,p.offset_amount,p.total-p.paid-p.offset_amount AS outstanding,p.validated_at FROM kopra.purchases p JOIN kopra.partners m ON m.id=p.partner_id JOIN kopra.warehouses w ON w.id=p.warehouse_id WHERE p.status='VALIDATED';
+CREATE VIEW kopra.v_v1_sale_invoices AS SELECT s.id,'SLS-'||lpad(s.id::text,greatest(5,length(s.id::text)),'0') AS invoice_no,b.name AS buyer,s.qty_g,s.shrink_g,s.pay_g,s.price_per_kg,s.total,s.paid,s.total-s.paid AS outstanding,h.waybill,s.due_date,s.delivered_at FROM kopra.sales s JOIN kopra.partners b ON b.id=s.buyer_id JOIN kopra.shipments h ON h.sale_id=s.id WHERE s.status='DELIVERED';
+CREATE VIEW kopra.v_v1_dashboard AS SELECT
+ (SELECT balance FROM kopra.cash_accounts WHERE code='CASH') AS cash_balance,(SELECT balance FROM kopra.cash_accounts WHERE code='BANK') AS bank_balance,
+ coalesce((SELECT sum(qty_g) FROM kopra.stock_pools),0) AS stock_grams,coalesce((SELECT sum(value) FROM kopra.stock_pools),0) AS stock_value,
+ coalesce((SELECT sum(outstanding) FROM kopra.v_kulakan_balances),0) AS kulakan_outstanding,coalesce((SELECT sum(outstanding) FROM kopra.v_purchase_receivables),0) AS purchase_payable,coalesce((SELECT sum(outstanding) FROM kopra.v_sale_receivables),0) AS sale_receivable,
+ coalesce((SELECT revenue FROM kopra.v_profit_monthly WHERE month=date_trunc('month',now() AT TIME ZONE 'Asia/Jayapura')::date),0) AS month_revenue,coalesce((SELECT profit FROM kopra.v_profit_monthly WHERE month=date_trunc('month',now() AT TIME ZONE 'Asia/Jayapura')::date),0) AS month_profit;
+CREATE VIEW kopra.v_v1_period_balances AS SELECT p.month_start,r.code,r.name,r.kind,r.debit,r.credit,r.balance FROM kopra.v1_period_closures p CROSS JOIN LATERAL jsonb_to_recordset(p.snapshot) AS r(code text,name text,kind text,debit text,credit text,balance text);
+
 CREATE ROLE kopra_test_v1_build_ops LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
 CREATE ROLE kopra_test_v1_build_ops_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT CONNECT ON DATABASE kopra_test_v1_build TO kopra_test_v1_build_ops;
 GRANT USAGE ON SCHEMA kopra TO kopra_test_v1_build_ops,kopra_test_v1_build_ops_owner;
 GRANT SELECT ON kopra.migrations TO kopra_test_v1_build_ops;
+
+GRANT SELECT(id,username,name,role_code,active,created_at),INSERT(username,name,role_code,password_hash),UPDATE(name,role_code,active,password_hash) ON kopra.users TO kopra_test_v1_build_ops_owner;
+GRANT INSERT(name,island),UPDATE(name,island) ON kopra.villages TO kopra_test_v1_build_ops_owner;
+GRANT INSERT(code,name),UPDATE(name,active) ON kopra.warehouses TO kopra_test_v1_build_ops_owner;
+GRANT USAGE ON SEQUENCE kopra.users_id_seq,kopra.villages_id_seq,kopra.warehouses_id_seq TO kopra_test_v1_build_ops_owner;
+GRANT EXECUTE ON FUNCTION kopra.master_create_partner(bigint,uuid,text,text,bigint,text,text,bigint),kopra.master_edit_partner(bigint,bigint,uuid,bigint,jsonb),kopra.master_set_partner_status(bigint,bigint,uuid,bigint,boolean) TO kopra_test_v1_build_ops_owner;
+
+
+GRANT SELECT,INSERT ON kopra.v1_sale_cost_links,kopra.v1_period_closures TO kopra_test_v1_build_ops_owner;
+
+REVOKE ALL ON FUNCTION kopra.v1_create_village(bigint,text,text),kopra.v1_edit_village(bigint,bigint,text,text),kopra.v1_create_warehouse(bigint,text,text),kopra.v1_edit_warehouse(bigint,bigint,text,boolean),kopra.v1_create_employee(bigint,text,text,text,text),kopra.v1_reset_employee_password(bigint,bigint,text),kopra.v1_set_employee(bigint,bigint,text,text,boolean),kopra.v1_record_sale_cost(bigint,bigint,text,text,bigint,text,text),kopra.v1_close_period(bigint,date) FROM PUBLIC;
 -- Owner role is not a login. Grant explicitly scoped access for existing invoker transaction functions.
 GRANT SELECT(id,active,role_code) ON kopra.users TO kopra_test_v1_build_ops_owner;
-GRANT SELECT ON kopra.partners,kopra.villages,kopra.warehouses,kopra.grades,kopra.accounts,kopra.migrations,kopra.purchase_prices,kopra.cash_accounts,kopra.shifts,kopra.journal_entries,kopra.journal_lines,kopra.cash_transactions,kopra.purchases,kopra.stock_pools,kopra.stock_lots,kopra.stock_moves,kopra.stock_adjustments,kopra.advance_requests,kopra.disbursements,kopra.receivable_entries,kopra.settlements,kopra.sales,kopra.shipments,kopra.payments,kopra.payment_reversals,kopra.expenses,kopra.audit_logs,kopra.idempotency_keys,kopra.v_kulakan_balances,kopra.v_kulakan_aging,kopra.v_kulakan_card,kopra.v_purchase_receivables,kopra.v_stock,kopra.v_stock_shrink,kopra.v_sale_receivables,kopra.v_trial_balance,kopra.v_profit_monthly,kopra.v_balance_sheet,kopra.v_cash_flow_monthly,kopra.v_reconciliation TO kopra_test_v1_build_ops_owner;
+GRANT SELECT ON kopra.partners,kopra.villages,kopra.warehouses,kopra.grades,kopra.accounts,kopra.migrations,kopra.purchase_prices,kopra.cash_accounts,kopra.shifts,kopra.journal_entries,kopra.journal_lines,kopra.cash_transactions,kopra.purchases,kopra.stock_pools,kopra.stock_lots,kopra.stock_moves,kopra.stock_adjustments,kopra.advance_requests,kopra.disbursements,kopra.receivable_entries,kopra.settlements,kopra.sales,kopra.shipments,kopra.payments,kopra.payment_reversals,kopra.expenses,kopra.audit_logs,kopra.idempotency_keys,kopra.v_v1_dashboard,kopra.v_profit_monthly,kopra.v_v1_partner_profiles,kopra.v_kulakan_balances,kopra.v_kulakan_aging,kopra.v_kulakan_card,kopra.v_v1_purchase_receipts,kopra.v_purchase_receivables,kopra.v_stock,kopra.v_stock_shrink,kopra.v_v1_sale_costs,kopra.v_v1_sale_profit,kopra.v_v1_sale_invoices,kopra.v_sale_receivables,kopra.v_trial_balance,kopra.v_balance_sheet,kopra.v_cash_flow_monthly,kopra.v_v1_period_balances,kopra.v_reconciliation TO kopra_test_v1_build_ops_owner;
 GRANT INSERT,UPDATE ON kopra.purchase_prices,kopra.cash_accounts,kopra.shifts,kopra.journal_entries,kopra.journal_lines,kopra.cash_transactions,kopra.purchases,kopra.stock_pools,kopra.stock_lots,kopra.stock_moves,kopra.stock_adjustments,kopra.advance_requests,kopra.disbursements,kopra.receivable_entries,kopra.settlements,kopra.sales,kopra.shipments,kopra.payments,kopra.payment_reversals,kopra.expenses,kopra.audit_logs,kopra.idempotency_keys TO kopra_test_v1_build_ops_owner;
 -- SELECT FOR UPDATE on partner rows is required by kulakan; no runtime login can use it directly.
 GRANT UPDATE(id) ON kopra.partners TO kopra_test_v1_build_ops_owner;
 GRANT USAGE ON SEQUENCE kopra.purchase_prices_id_seq,kopra.shifts_id_seq,kopra.journal_entries_id_seq,kopra.journal_lines_id_seq,kopra.cash_transactions_id_seq,kopra.purchases_id_seq,kopra.stock_lots_id_seq,kopra.stock_moves_id_seq,kopra.stock_adjustments_id_seq,kopra.advance_requests_id_seq,kopra.disbursements_id_seq,kopra.receivable_entries_id_seq,kopra.settlements_id_seq,kopra.sales_id_seq,kopra.shipments_id_seq,kopra.payments_id_seq,kopra.payment_reversals_id_seq,kopra.expenses_id_seq,kopra.audit_logs_id_seq TO kopra_test_v1_build_ops_owner;
-GRANT EXECUTE ON FUNCTION kopra.set_price(bigint,character(1),bigint),kopra.new_purchase(bigint,bigint,bigint,character(1),bigint,bigint,integer,text),kopra.validate_purchase(bigint,bigint),kopra.reject_purchase(bigint,bigint),kopra.open_shift(bigint),kopra.close_shift(bigint,bigint,bigint),kopra.review_shift(bigint,bigint),kopra.capital_deposit(bigint,text,bigint,text),kopra.transfer_cash(bigint,text,bigint,text),kopra.new_advance(bigint,bigint,bigint,text,date),kopra.approve_advance(bigint,bigint,boolean),kopra.disburse_advance(bigint,bigint,text,text),kopra.request_settlement(bigint,bigint,bigint),kopra.approve_settlement(bigint,bigint,boolean),kopra.repay_advance(bigint,bigint,bigint,text,text),kopra.pay_purchase(bigint,bigint,bigint,text,text),kopra.new_adjustment(bigint,bigint,text,text,bigint,text,text),kopra.approve_adjustment(bigint,bigint,boolean),kopra.move_stock(bigint,bigint,bigint,bigint,text),kopra.new_sale(bigint,bigint,bigint,bigint,bigint,date,text),kopra.cancel_sale(bigint,bigint),kopra.deliver_sale(bigint,bigint,text,text),kopra.receive_sale(bigint,bigint,bigint,text,text),kopra.reverse_payment(bigint,bigint,text,text),kopra.record_expense(bigint,text,text,bigint,text,text),kopra.check_actor(bigint,text[]),kopra.log_event(bigint,text,text,jsonb),kopra.post_pair(bigint,text,text,text,text,bigint),kopra.cash_event(bigint,text,bigint,text,text,text),kopra.current_receivable(bigint),kopra.allocate_receivable(bigint,bigint,bigint,text,text),kopra.add_stock(bigint,bigint,bigint,character,bigint,bigint,text,text,text),kopra.take_stock(bigint,bigint,bigint,text,text,text),kopra.lookup_request(bigint,uuid,text,text),kopra.record_request(bigint,uuid,text,text,jsonb) TO kopra_test_v1_build_ops_owner;
+GRANT EXECUTE ON FUNCTION kopra.v1_create_village(bigint,text,text),kopra.v1_edit_village(bigint,bigint,text,text),kopra.v1_create_warehouse(bigint,text,text),kopra.v1_edit_warehouse(bigint,bigint,text,boolean),kopra.v1_create_employee(bigint,text,text,text,text),kopra.v1_reset_employee_password(bigint,bigint,text),kopra.v1_set_employee(bigint,bigint,text,text,boolean),kopra.set_price(bigint,character(1),bigint),kopra.new_purchase(bigint,bigint,bigint,character(1),bigint,bigint,integer,text),kopra.validate_purchase(bigint,bigint),kopra.reject_purchase(bigint,bigint),kopra.open_shift(bigint),kopra.close_shift(bigint,bigint,bigint),kopra.review_shift(bigint,bigint),kopra.capital_deposit(bigint,text,bigint,text),kopra.transfer_cash(bigint,text,bigint,text),kopra.new_advance(bigint,bigint,bigint,text,date),kopra.approve_advance(bigint,bigint,boolean),kopra.disburse_advance(bigint,bigint,text,text),kopra.request_settlement(bigint,bigint,bigint),kopra.approve_settlement(bigint,bigint,boolean),kopra.repay_advance(bigint,bigint,bigint,text,text),kopra.pay_purchase(bigint,bigint,bigint,text,text),kopra.new_adjustment(bigint,bigint,text,text,bigint,text,text),kopra.approve_adjustment(bigint,bigint,boolean),kopra.move_stock(bigint,bigint,bigint,bigint,text),kopra.new_sale(bigint,bigint,bigint,bigint,bigint,date,text),kopra.cancel_sale(bigint,bigint),kopra.deliver_sale(bigint,bigint,text,text),kopra.v1_record_sale_cost(bigint,bigint,text,text,bigint,text,text),kopra.receive_sale(bigint,bigint,bigint,text,text),kopra.reverse_payment(bigint,bigint,text,text),kopra.v1_close_period(bigint,date),kopra.record_expense(bigint,text,text,bigint,text,text),kopra.check_actor(bigint,text[]),kopra.log_event(bigint,text,text,jsonb),kopra.post_pair(bigint,text,text,text,text,bigint),kopra.cash_event(bigint,text,bigint,text,text,text),kopra.current_receivable(bigint),kopra.allocate_receivable(bigint,bigint,bigint,text,text),kopra.add_stock(bigint,bigint,bigint,character,bigint,bigint,text,text,text),kopra.take_stock(bigint,bigint,bigint,text,text,text),kopra.lookup_request(bigint,uuid,text,text),kopra.record_request(bigint,uuid,text,text,jsonb) TO kopra_test_v1_build_ops_owner;
 CREATE FUNCTION kopra.v1_dispatch(p_actor bigint,p_action text,p_payload jsonb,p_check boolean) RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE v_role text; v_result jsonb;
 BEGIN
  v_role:=kopra.check_actor(p_actor,ARRAY['ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN']);
  IF jsonb_typeof(p_payload) IS DISTINCT FROM 'object' OR p_check IS NULL THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
  CASE p_action
+ WHEN 'create_partner' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>6 OR jsonb_typeof(p_payload->'kind') IS DISTINCT FROM 'string' OR p_payload->>'kind' NOT IN ('PETANI','PENGUMPUL','PEMBELI') OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 OR jsonb_typeof(p_payload->'village') IS DISTINCT FROM 'string' OR (p_payload->>'village'<>'' AND p_payload->>'village' !~ '^[1-9][0-9]{0,18}$') OR jsonb_typeof(p_payload->'phone') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'phone')>1000 OR p_payload->>'phone' ~ '[[:cntrl:]]' OR jsonb_typeof(p_payload->'bank') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'bank')>1000 OR p_payload->>'bank' ~ '[[:cntrl:]]' OR jsonb_typeof(p_payload->'credit') IS DISTINCT FROM 'string' OR p_payload->>'credit' !~ '^(0|[1-9][0-9]{0,18})$' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  RAISE EXCEPTION 'Delegated action requires key' USING ERRCODE='22023';
+ WHEN 'edit_partner' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>5 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'version') IS DISTINCT FROM 'string' OR p_payload->>'version' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 OR jsonb_typeof(p_payload->'village') IS DISTINCT FROM 'string' OR (p_payload->>'village'<>'' AND p_payload->>'village' !~ '^[1-9][0-9]{0,18}$') OR jsonb_typeof(p_payload->'credit') IS DISTINCT FROM 'string' OR p_payload->>'credit' !~ '^(0|[1-9][0-9]{0,18})$' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  RAISE EXCEPTION 'Delegated action requires key' USING ERRCODE='22023';
+ WHEN 'edit_partner_phone' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>3 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'version') IS DISTINCT FROM 'string' OR p_payload->>'version' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'phone') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'phone')>1000 OR p_payload->>'phone' ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  RAISE EXCEPTION 'Delegated action requires key' USING ERRCODE='22023';
+ WHEN 'edit_partner_bank' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>3 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'version') IS DISTINCT FROM 'string' OR p_payload->>'version' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'bank') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'bank')>1000 OR p_payload->>'bank' ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  RAISE EXCEPTION 'Delegated action requires key' USING ERRCODE='22023';
+ WHEN 'set_partner_active' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>3 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'version') IS DISTINCT FROM 'string' OR p_payload->>'version' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'active') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  RAISE EXCEPTION 'Delegated action requires key' USING ERRCODE='22023';
+ WHEN 'v1_create_village' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>2 OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 OR jsonb_typeof(p_payload->'island') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'island')>1000 OR p_payload->>'island' ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  v_result:=jsonb_build_object('id',kopra.v1_create_village(p_actor,(p_payload->>'name')::text,(p_payload->>'island')::text)::text);
+ WHEN 'v1_edit_village' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>3 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 OR jsonb_typeof(p_payload->'island') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'island')>1000 OR p_payload->>'island' ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  PERFORM kopra.v1_edit_village(p_actor,(p_payload->>'id')::bigint,(p_payload->>'name')::text,(p_payload->>'island')::text); v_result:=jsonb_build_object('completed',true);
+ WHEN 'v1_create_warehouse' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>2 OR jsonb_typeof(p_payload->'code') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'code')>1000 OR p_payload->>'code' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'code'))=0 OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  v_result:=jsonb_build_object('id',kopra.v1_create_warehouse(p_actor,(p_payload->>'code')::text,(p_payload->>'name')::text)::text);
+ WHEN 'v1_edit_warehouse' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>3 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 OR jsonb_typeof(p_payload->'active') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  PERFORM kopra.v1_edit_warehouse(p_actor,(p_payload->>'id')::bigint,(p_payload->>'name')::text,(p_payload->>'active')::boolean); v_result:=jsonb_build_object('completed',true);
+ WHEN 'v1_create_employee' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>4 OR jsonb_typeof(p_payload->'username') IS DISTINCT FROM 'string' OR p_payload->>'username' !~ '^[a-z0-9_.-]{1,80}$' OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 OR jsonb_typeof(p_payload->'employeeRole') IS DISTINCT FROM 'string' OR p_payload->>'employeeRole' NOT IN ('ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN') OR jsonb_typeof(p_payload->'password') IS DISTINCT FROM 'string' OR p_payload->>'password' !~ '^scrypt-v1[$][0-9a-f]{32}[$][0-9a-f]{64}$' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  v_result:=jsonb_build_object('id',kopra.v1_create_employee(p_actor,(p_payload->>'username')::text,(p_payload->>'name')::text,(p_payload->>'employeeRole')::text,(p_payload->>'password')::text)::text);
+ WHEN 'v1_reset_employee_password' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>2 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'password') IS DISTINCT FROM 'string' OR p_payload->>'password' !~ '^scrypt-v1[$][0-9a-f]{32}[$][0-9a-f]{64}$' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  PERFORM kopra.v1_reset_employee_password(p_actor,(p_payload->>'id')::bigint,(p_payload->>'password')::text); v_result:=jsonb_build_object('completed',true);
+ WHEN 'v1_set_employee' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>4 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'name') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'name')>1000 OR p_payload->>'name' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'name'))=0 OR jsonb_typeof(p_payload->'employeeRole') IS DISTINCT FROM 'string' OR p_payload->>'employeeRole' NOT IN ('ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN') OR jsonb_typeof(p_payload->'active') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  PERFORM kopra.v1_set_employee(p_actor,(p_payload->>'id')::bigint,(p_payload->>'name')::text,(p_payload->>'employeeRole')::text,(p_payload->>'active')::boolean); v_result:=jsonb_build_object('completed',true);
  WHEN 'set_price' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>2 OR jsonb_typeof(p_payload->'grade') IS DISTINCT FROM 'string' OR p_payload->>'grade' NOT IN ('A','B','C') OR jsonb_typeof(p_payload->'price') IS DISTINCT FROM 'string' OR p_payload->>'price' !~ '^[1-9][0-9]{0,18}$' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
@@ -144,6 +323,11 @@ BEGIN
   IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>3 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'waybill') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'waybill')>1000 OR p_payload->>'waybill' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'waybill'))=0 OR jsonb_typeof(p_payload->'proof') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'proof')>1000 OR p_payload->>'proof' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'proof'))=0 THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
   IF p_check THEN RETURN NULL; END IF;
   v_result:=jsonb_build_object('id',kopra.deliver_sale(p_actor,(p_payload->>'id')::bigint,(p_payload->>'waybill')::text,(p_payload->>'proof')::text)::text);
+ WHEN 'v1_record_sale_cost' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','KASIR','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>6 OR jsonb_typeof(p_payload->'sale') IS DISTINCT FROM 'string' OR p_payload->>'sale' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'category') IS DISTINCT FROM 'string' OR p_payload->>'category' NOT IN ('TRANSPORTASI','TENAGA_KERJA','LAINNYA') OR jsonb_typeof(p_payload->'notes') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'notes')>1000 OR p_payload->>'notes' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'notes'))=0 OR jsonb_typeof(p_payload->'amount') IS DISTINCT FROM 'string' OR p_payload->>'amount' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'account') IS DISTINCT FROM 'string' OR p_payload->>'account' NOT IN ('CASH','BANK') OR jsonb_typeof(p_payload->'proof') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'proof')>1000 OR p_payload->>'proof' ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  v_result:=jsonb_build_object('id',kopra.v1_record_sale_cost(p_actor,(p_payload->>'sale')::bigint,(p_payload->>'category')::text,(p_payload->>'notes')::text,(p_payload->>'amount')::bigint,(p_payload->>'account')::text,(p_payload->>'proof')::text)::text);
  WHEN 'receive_sale' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','KASIR']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>4 OR jsonb_typeof(p_payload->'sale') IS DISTINCT FROM 'string' OR p_payload->>'sale' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'amount') IS DISTINCT FROM 'string' OR p_payload->>'amount' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'account') IS DISTINCT FROM 'string' OR p_payload->>'account' NOT IN ('CASH','BANK') OR jsonb_typeof(p_payload->'proof') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'proof')>1000 OR p_payload->>'proof' ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
@@ -154,6 +338,11 @@ BEGIN
   IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>3 OR jsonb_typeof(p_payload->'id') IS DISTINCT FROM 'string' OR p_payload->>'id' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'reason') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'reason')>1000 OR p_payload->>'reason' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'reason'))=0 OR jsonb_typeof(p_payload->'proof') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'proof')>1000 OR p_payload->>'proof' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'proof'))=0 THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
   IF p_check THEN RETURN NULL; END IF;
   v_result:=jsonb_build_object('id',kopra.reverse_payment(p_actor,(p_payload->>'id')::bigint,(p_payload->>'reason')::text,(p_payload->>'proof')::text)::text);
+ WHEN 'v1_close_period' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>1 OR jsonb_typeof(p_payload->'month') IS DISTINCT FROM 'string' OR p_payload->>'month' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
+  IF p_check THEN RETURN NULL; END IF;
+  PERFORM kopra.v1_close_period(p_actor,(p_payload->>'month')::date); v_result:=jsonb_build_object('completed',true);
  WHEN 'record_expense' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','KASIR','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   IF (SELECT count(*) FROM jsonb_object_keys(p_payload))<>5 OR jsonb_typeof(p_payload->'category') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'category')>1000 OR p_payload->>'category' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'category'))=0 OR jsonb_typeof(p_payload->'notes') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'notes')>1000 OR p_payload->>'notes' ~ '[[:cntrl:]]' OR length(btrim(p_payload->>'notes'))=0 OR jsonb_typeof(p_payload->'amount') IS DISTINCT FROM 'string' OR p_payload->>'amount' !~ '^[1-9][0-9]{0,18}$' OR jsonb_typeof(p_payload->'account') IS DISTINCT FROM 'string' OR p_payload->>'account' NOT IN ('CASH','BANK') OR jsonb_typeof(p_payload->'proof') IS DISTINCT FROM 'string' OR octet_length(p_payload->>'proof')>1000 OR p_payload->>'proof' ~ '[[:cntrl:]]' THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
@@ -167,12 +356,19 @@ DECLARE v_hash text; v_result jsonb;
 BEGIN
  IF current_database()<>'kopra_test_v1_build' OR session_user<>'kopra_test_v1_build_ops' OR current_setting('transaction_isolation')<>'read committed' OR p_key IS NULL THEN RAISE EXCEPTION 'Invalid runtime' USING ERRCODE='42501'; END IF;
  PERFORM kopra.v1_dispatch(p_actor,p_action,p_payload,true);
+ IF p_action='create_partner' THEN RETURN kopra.master_create_partner(p_actor,p_key,p_payload->>'kind',p_payload->>'name',nullif(p_payload->>'village','')::bigint,p_payload->>'phone',p_payload->>'bank',(p_payload->>'credit')::bigint); END IF;
+ IF p_action='edit_partner' THEN RETURN kopra.master_edit_partner(p_actor,(p_payload->>'id')::bigint,p_key,(p_payload->>'version')::bigint,jsonb_build_object('name',p_payload->>'name','villageId',nullif(p_payload->>'village',''),'creditLimit',p_payload->>'credit')); END IF;
+ IF p_action='edit_partner_phone' THEN RETURN kopra.master_edit_partner(p_actor,(p_payload->>'id')::bigint,p_key,(p_payload->>'version')::bigint,jsonb_build_object('phone',nullif(p_payload->>'phone',''))); END IF;
+ IF p_action='edit_partner_bank' THEN RETURN kopra.master_edit_partner(p_actor,(p_payload->>'id')::bigint,p_key,(p_payload->>'version')::bigint,jsonb_build_object('bankAccount',nullif(p_payload->>'bank',''))); END IF;
+ IF p_action='set_partner_active' THEN RETURN kopra.master_set_partner_status(p_actor,(p_payload->>'id')::bigint,p_key,(p_payload->>'version')::bigint,(p_payload->>'active')::boolean); END IF;
  v_hash:=encode(sha256(convert_to(p_payload::text,'UTF8')),'hex');
  -- check_actor and lookup_request share the transaction advisory lock.
  IF EXISTS(SELECT 1 FROM kopra.idempotency_keys WHERE actor_id=p_actor AND request_id=p_key AND (action IS DISTINCT FROM 'v1:'||p_action OR payload_hash IS DISTINCT FROM v_hash)) THEN RAISE EXCEPTION 'Idempotency conflict' USING ERRCODE='23505'; END IF;
  v_result:=kopra.lookup_request(p_actor,p_key,'v1:'||p_action,v_hash);
  IF v_result IS NOT NULL THEN RETURN jsonb_build_object('replayed',true,'data',v_result); END IF;
  v_result:=kopra.v1_dispatch(p_actor,p_action,p_payload,false);
+ -- Fire deferred balance constraints while still inside the privileged gateway.
+ SET CONSTRAINTS ALL IMMEDIATE;
  PERFORM kopra.record_request(p_actor,p_key,'v1:'||p_action,v_hash,v_result);
  RETURN jsonb_build_object('replayed',false,'data',v_result);
 END $$;
@@ -184,9 +380,21 @@ BEGIN
  IF v_role IS NULL THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 THEN RAISE EXCEPTION 'Invalid page' USING ERRCODE='22023'; END IF;
  CASE p_report
+ WHEN 'dashboard' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY cash_balance) AS _ordinal,cash_balance::text AS cash_balance,bank_balance::text AS bank_balance,stock_grams::text AS stock_grams,stock_value::text AS stock_value,kulakan_outstanding::text AS kulakan_outstanding,purchase_payable::text AS purchase_payable,sale_receivable::text AS sale_receivable,month_revenue::text AS month_revenue,month_profit::text AS month_profit FROM kopra.v_v1_dashboard ORDER BY cash_balance LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'dashboard-monthly' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY month DESC) AS _ordinal,month::text AS month,revenue::text AS revenue,cogs::text AS cogs,expenses::text AS expenses,profit::text AS profit FROM kopra.v_profit_monthly ORDER BY month DESC LIMIT p_limit+1 OFFSET p_offset) x;
  WHEN 'suppliers' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id) AS _ordinal,id::text AS id,code::text AS code,name::text AS name,kind::text AS kind,village_id::text AS village_id,active::text AS active FROM kopra.partners ORDER BY id LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'partner-profiles' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id) AS _ordinal,id::text AS id,code::text AS code,name::text AS name,kind::text AS kind,village_id::text AS village_id,credit_limit::text AS credit_limit,active::text AS active,profile_version::text AS profile_version,has_phone::text AS has_phone,has_bank_account::text AS has_bank_account FROM kopra.v_v1_partner_profiles ORDER BY id LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'employees' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id) AS _ordinal,id::text AS id,username::text AS username,name::text AS name,role_code::text AS role_code,active::text AS active,created_at::text AS created_at FROM kopra.users ORDER BY id LIMIT p_limit+1 OFFSET p_offset) x;
  WHEN 'villages' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id) AS _ordinal,id::text AS id,name::text AS name,island::text AS island FROM kopra.villages ORDER BY id LIMIT p_limit+1 OFFSET p_offset) x;
@@ -223,6 +431,9 @@ BEGIN
  WHEN 'kulakan-card' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,partner_id::text AS partner_id,advance_id::text AS advance_id,kind::text AS kind,reference::text AS reference,amount::text AS amount,created_at::text AS created_at,running_balance::text AS running_balance FROM kopra.v_kulakan_card ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'purchase-receipts' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','TIMBANG','KASIR','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,receipt_no::text AS receipt_no,partner::text AS partner,warehouse::text AS warehouse,grade::text AS grade,gross_g::text AS gross_g,tare_g::text AS tare_g,net_g::text AS net_g,shrink_g::text AS shrink_g,pay_g::text AS pay_g,price_per_kg::text AS price_per_kg,total::text AS total,paid::text AS paid,offset_amount::text AS offset_amount,outstanding::text AS outstanding,validated_at::text AS validated_at FROM kopra.v_v1_purchase_receipts ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
  WHEN 'purchase-payables' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,receipt_no::text AS receipt_no,partner_id::text AS partner_id,partner::text AS partner,net_g::text AS net_g,shrink_g::text AS shrink_g,pay_g::text AS pay_g,total::text AS total,paid::text AS paid,offset_amount::text AS offset_amount,outstanding::text AS outstanding,payment_status::text AS payment_status FROM kopra.v_purchase_receivables ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
@@ -241,6 +452,15 @@ BEGIN
  WHEN 'sales' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','GUDANG','KASIR','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,buyer_id::text AS buyer_id,lot_id::text AS lot_id,qty_g::text AS qty_g,shrink_pct::text AS shrink_pct,shrink_g::text AS shrink_g,pay_g::text AS pay_g,price_per_kg::text AS price_per_kg,total::text AS total,cost::text AS cost,paid::text AS paid,status::text AS status,due_date::text AS due_date FROM kopra.sales ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'sale-costs' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY expense_id DESC) AS _ordinal,expense_id::text AS expense_id,sale_id::text AS sale_id,category::text AS category,notes::text AS notes,amount::text AS amount,created_at::text AS created_at FROM kopra.v_v1_sale_costs ORDER BY expense_id DESC LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'sale-profit' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,buyer_id::text AS buyer_id,buyer::text AS buyer,qty_g::text AS qty_g,shrink_g::text AS shrink_g,pay_g::text AS pay_g,total::text AS total,cost::text AS cost,transport::text AS transport,labour::text AS labour,other::text AS other,gross_profit::text AS gross_profit,net_profit::text AS net_profit FROM kopra.v_v1_sale_profit ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'sale-invoices' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','GUDANG','KASIR','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,invoice_no::text AS invoice_no,buyer::text AS buyer,qty_g::text AS qty_g,shrink_g::text AS shrink_g,pay_g::text AS pay_g,price_per_kg::text AS price_per_kg,total::text AS total,paid::text AS paid,outstanding::text AS outstanding,waybill::text AS waybill,due_date::text AS due_date,delivered_at::text AS delivered_at FROM kopra.v_v1_sale_invoices ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
  WHEN 'sale-receivables' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,buyer_id::text AS buyer_id,buyer::text AS buyer,qty_g::text AS qty_g,total::text AS total,cost::text AS cost,paid::text AS paid,outstanding::text AS outstanding,due_date::text AS due_date,gross_profit::text AS gross_profit FROM kopra.v_sale_receivables ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
@@ -271,6 +491,12 @@ BEGIN
  WHEN 'cash-flow-monthly' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY month DESC,category) AS _ordinal,month::text AS month,category::text AS category,incoming::text AS incoming,outgoing::text AS outgoing,net::text AS net FROM kopra.v_cash_flow_monthly ORDER BY month DESC,category LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'closed-periods' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY month_start DESC) AS _ordinal,month_start::text AS month_start,closed_by::text AS closed_by,closed_at::text AS closed_at,journal_count::text AS journal_count,debit::text AS debit,credit::text AS credit FROM kopra.v1_period_closures ORDER BY month_start DESC LIMIT p_limit+1 OFFSET p_offset) x;
+ WHEN 'period-balances' THEN
+  IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY month_start DESC,code) AS _ordinal,month_start::text AS month_start,code::text AS code,name::text AS name,kind::text AS kind,debit::text AS debit,credit::text AS credit,balance::text AS balance FROM kopra.v_v1_period_balances ORDER BY month_start DESC,code LIMIT p_limit+1 OFFSET p_offset) x;
  WHEN 'reconciliation' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY check_name) AS _ordinal,check_name::text AS check_name,difference::text AS difference FROM kopra.v_reconciliation ORDER BY check_name LIMIT p_limit+1 OFFSET p_offset) x;

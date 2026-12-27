@@ -352,13 +352,13 @@ User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; 
 
 | Tahap | Status build | Bukti / pekerjaan tersisa |
 |---|---|---|
-| 3 Master data | 🟠 | Harga harian + pembacaan supplier/desa/gudang/harga; UI pelanggan lama dipertahankan. Integrasi role, anggota, 013 serta stabilisasi runtime masih pending. |
-| 4 Kasir pembelian | 🟠 | Kontrak command buat/validasi/tolak nota, bayar, preview daftar; UI nota resmi dan workflow khusus belum final. |
+| 3 Master data | 🟠 | Kandidat CRUD pelanggan/pembeli (gateway 009–011), desa, gudang, harga, karyawan dan role; UI pelanggan lama dipertahankan. Guided UI, stabilisasi runtime/audit 013–014 pending. |
+| 4 Kasir pembelian | 🟠 | Kandidat buat/validasi/tolak nota, bayar, daftar dan cetak nota sandbox; guided workflow dan live acceptance pending. |
 | 5 Piutang | 🟠 | Kontrak pengajuan/persetujuan/cair/potong/pelunasan dan proyeksi saldo/aging/kartu; DB live belum diterapkan. |
 | 6 Gudang | 🟠 | Kontrak transfer/adjustment, lot/kartu stok/HPP; acceptance belum ada. |
-| 7 Penjualan | 🟠 | Draft/batal/kirim/terima pembayaran; susut jual 7% dibuat di kandidat SQL 014 dan preview berat, belum uji live; biaya per penjualan masih pending. |
-| 8 Akuntansi | 🟠 | Pengeluaran, mutasi kas, jurnal, COA dan laporan; tutup buku dan kebijakan final pending. |
-| 9 Dashboard/laporan | 🟠 | Workbench tabel, CSV halaman aktif dan print/PDF browser; dashboard grafik, Excel native, laporan/nota resmi belum final. |
+| 7 Penjualan | 🟠 | Kandidat draft/batal/kirim/terima pembayaran, susut jual 7%, biaya transport/tenaga kerja, faktur dan laba per penjualan; belum uji live; koreksi biaya/pre-delivery policy pending. |
+| 8 Akuntansi | 🟠 | Kandidat pengeluaran, mutasi kas, jurnal, COA, laporan, tutup buku WIT snapshot immutable; kebijakan koreksi dan audit nyata pending. |
+| 9 Dashboard/laporan | 🟠 | Dashboard KPI/grafik, laporan, print nota/faktur sandbox, CSV dan Excel native halaman aktif. PDF via browser print, filter/ekspor menyeluruh dan UAT pending. |
 | 10 Integrasi ARUshop | ⬜ | Belum dimulai. ARUshop tidak diubah. |
 | 11 Audit final | ⬜ | Ditunda sampai seluruh implementasi selesai. |
 | 12 Deployment | ⬜ | Tidak boleh sebelum audit final dan approval aktivasi. |
@@ -368,3 +368,7 @@ Increment 1: 25 command, 30 read model, gateway SQL 014 rollback-only dan workbe
 Increment 2 (2026-12-27): susut jual 7% pada generated total kandidat 014, berat fisik tetap terpisah dari berat bayar, preview berat pembelian/penjualan exact bigint, preparer replay 007–014 checksum dan guard target. Tidak ada migrasi dijalankan; final live audit tetap menunggu.
 
 Uji ulang Increment 2: backend 133/133 PASS (9 tes build), 2026-12-27.
+
+Increment 3 (2026-12-27): master data, karyawan, biaya dan laba penjualan, tutup buku, dashboard, nota/faktur dan native XLSX. 39 command, 40 read model. Semua kandidat, tidak ada perubahan database atau ARUshop.
+
+Uji Increment 3: backend 138/138 (14 tes build), UI kontrak existing 25/25, native workbook openpyxl PASS; hanya otomatis/unit/mock.

@@ -2,7 +2,11 @@
 const finance=['OWNER','ADMIN','AKUNTAN'], all=['OWNER','ADMIN','TIMBANG','KASIR','GUDANG','AKUNTAN'];
 const entry=(module,table,columns,order,roles)=>({module,table,columns:columns.split(','),order,roles});
 export const reads=Object.freeze({
+ dashboard:entry('dashboard','v_v1_dashboard','cash_balance,bank_balance,stock_grams,stock_value,kulakan_outstanding,purchase_payable,sale_receivable,month_revenue,month_profit','cash_balance',finance),
+ 'dashboard-monthly':entry('dashboard','v_profit_monthly','month,revenue,cogs,expenses,profit','month DESC',finance),
  suppliers:entry('master','partners','id,code,name,kind,village_id,active','id',all),
+ 'partner-profiles':entry('master','v_v1_partner_profiles','id,code,name,kind,village_id,credit_limit,active,profile_version,has_phone,has_bank_account','id',['OWNER','ADMIN']),
+ employees:entry('master','users','id,username,name,role_code,active,created_at','id',['OWNER']),
  villages:entry('master','villages','id,name,island','id',all),
  warehouses:entry('master','warehouses','id,code,name,active','id',all),
  prices:entry('master','purchase_prices','id,grade,price_per_kg,starts_at','starts_at DESC,id DESC',all),
@@ -15,12 +19,16 @@ export const reads=Object.freeze({
  'kulakan-balances':entry('receivable','v_kulakan_balances','id,code,name,credit_limit,disbursed,repaid,outstanding,pending,available_limit','id',finance),
  'kulakan-aging':entry('receivable','v_kulakan_aging','partner_id,name,current_amount,overdue_1_30,overdue_31_60,overdue_61_90,overdue_over_90,outstanding','partner_id',finance),
  'kulakan-card':entry('receivable','v_kulakan_card','id,partner_id,advance_id,kind,reference,amount,created_at,running_balance','id DESC',finance),
+ 'purchase-receipts':entry('purchase','v_v1_purchase_receipts','id,receipt_no,partner,warehouse,grade,gross_g,tare_g,net_g,shrink_g,pay_g,price_per_kg,total,paid,offset_amount,outstanding,validated_at','id DESC',['OWNER','ADMIN','TIMBANG','KASIR','AKUNTAN']),
  'purchase-payables':entry('purchase','v_purchase_receivables','id,receipt_no,partner_id,partner,net_g,shrink_g,pay_g,total,paid,offset_amount,outstanding,payment_status','id DESC',finance),
  lots:entry('warehouse','stock_lots','id,purchase_id,warehouse_id,grade,qty_g,created_at','id DESC',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  stock:entry('warehouse','v_stock','warehouse_id,warehouse,grade,qty_g,value,avg_cost_per_kg','warehouse_id,grade',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  'stock-card':entry('warehouse','stock_moves','id,lot_id,kind,qty_g,value,reference,created_at','id DESC',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  adjustments:entry('warehouse','v_stock_shrink','id,lot_id,kind,cycle,base_g,standard_g,actual_g,actual_loss_g,variance_g,status','id DESC',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  sales:entry('sale','sales','id,buyer_id,lot_id,qty_g,shrink_pct,shrink_g,pay_g,price_per_kg,total,cost,paid,status,due_date','id DESC',['OWNER','ADMIN','GUDANG','KASIR','AKUNTAN']),
+ 'sale-costs':entry('sale','v_v1_sale_costs','expense_id,sale_id,category,notes,amount,created_at','expense_id DESC',finance),
+ 'sale-profit':entry('sale','v_v1_sale_profit','id,buyer_id,buyer,qty_g,shrink_g,pay_g,total,cost,transport,labour,other,gross_profit,net_profit','id DESC',finance),
+ 'sale-invoices':entry('sale','v_v1_sale_invoices','id,invoice_no,buyer,qty_g,shrink_g,pay_g,price_per_kg,total,paid,outstanding,waybill,due_date,delivered_at','id DESC',['OWNER','ADMIN','GUDANG','KASIR','AKUNTAN']),
  'sale-receivables':entry('sale','v_sale_receivables','id,buyer_id,buyer,qty_g,total,cost,paid,outstanding,due_date,gross_profit','id DESC',finance),
  payments:entry('cash','payments','id,purchase_id,sale_id,amount,created_at','id DESC',['OWNER','ADMIN','KASIR','AKUNTAN']),
  expenses:entry('accounting','expenses','id,category,notes,amount,created_at','id DESC',finance),
@@ -31,6 +39,8 @@ export const reads=Object.freeze({
  'profit-monthly':entry('accounting','v_profit_monthly','month,revenue,cogs,expenses,profit','month DESC',finance),
  'balance-sheet':entry('accounting','v_balance_sheet','assets,liabilities,capital,retained_profit,difference','assets',finance),
  'cash-flow-monthly':entry('accounting','v_cash_flow_monthly','month,category,incoming,outgoing,net','month DESC,category',finance),
+ 'closed-periods':entry('accounting','v1_period_closures','month_start,closed_by,closed_at,journal_count,debit,credit','month_start DESC',finance),
+ 'period-balances':entry('accounting','v_v1_period_balances','month_start,code,name,kind,debit,credit,balance','month_start DESC,code',finance),
  reconciliation:entry('accounting','v_reconciliation','check_name,difference','check_name',finance)
 });
 for(const r of Object.values(reads)){Object.freeze(r.columns);Object.freeze(r.roles);Object.freeze(r);}

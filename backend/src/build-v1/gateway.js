@@ -1,5 +1,6 @@
 import {parseOperation,validId} from './catalog.js';
 import {reads} from './read-catalog.js';
+import {hashEmployeePayload} from './employee-credential.js';
 const dbName='kopra_test_v1_build',role=dbName+'_ops';
 const unavailable=()=>Object.assign(Error('V1_SANDBOX_NOT_READY'),{status:503});
 const invalid=()=>Object.assign(Error('INVALID_REQUEST'),{status:400});
@@ -23,7 +24,7 @@ export async function transaction(pool,config,write,fn){validateConfig(config);c
  const result=await fn(c);await c.query('COMMIT');return result;
  }catch(e){if(begun){try{await c.query('ROLLBACK')}catch{discard=true}}else discard=true;throw e;}finally{c.release(discard)}}
 export const checkGateway=(pool,config)=>transaction(pool,config,false,()=>true);
-export async function executeOperation(pool,config,actor,action,payload,key){const q=parseOperation(action,payload,key,actor);return transaction(pool,config,true,async c=>{
+export async function executeOperation(pool,config,actor,action,payload,key){const q=parseOperation(action,payload,key,actor);validateConfig(config);q.payload=await hashEmployeePayload(q);return transaction(pool,config,true,async c=>{
  const {rows:[r]}=await c.query('SELECT kopra.v1_execute($1::bigint,$2::uuid,$3::text,$4::jsonb) AS result',[q.actorId,q.key,q.action,JSON.stringify(q.payload)]);
  if(!r?.result||typeof r.result.replayed!=='boolean'||!r.result.data)throw unavailable();return r.result;
  });}
