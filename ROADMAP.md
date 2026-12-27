@@ -3,6 +3,7 @@
 Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan laporan PDF, terintegrasi dengan database utama ARUshop.
 
 ## Aturan status
+- 🔵 [ ] Implementasi source lengkap, belum diaudit final; bukan siap produksi.
 - ✅ [x] Selesai dan terverifikasi dengan bukti pengujian.
 - 🟠 [ ] Sedang dikerjakan.
 - ⬜ [ ] Belum dikerjakan atau belum terverifikasi.
@@ -345,3 +346,21 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 2026-12-26 — 3A.5C.4A.10: Source 4571632aef40944c6e38bea2c96c55508e8b100e; 10 file GitHub identik. Mode -Operational eksplisit setelah regresi browser .8 dan cleanup; shared advisory lock, synthetic-only gate, 3a5b/5434 manifest 1–12, restricted pools. Hanya OWNER sementara dan namespace sesi; prefix otomatis pada nama, dua desa synthetic/null, mutasi record lama ditolak sebelum write SQL, UI badge sandbox dan tombol scoped. Pre-READY live proof create/edit/deactivate/reactivate, direct PostgreSQL snapshot, restart HTTP server dan fresh session/token invalidation, persistence check. Stop file atau 30 menit; fixture inactive, audit retained, credentials reverified. Backend 124/124, UI contract 25/25, syntax PASS, invalid input exit 1. Unit/mock lokal bukan verifikasi live .10; Windows/manual browser/restart/cleanup belum dijalankan. Tidak mengubah 013, legacy backend, produksi atau ARUshop. Kode feature belum merge.
 
 - [ ] 2026-12-26 — 3A.5C.4A.9/.10 (sandbox recovery and retry): Screenshot operator Windows 26 Desember 2026 pukul 20:15–20:25: percobaan .10 Gate 1 browser/contract 27/27 PASS, Gate 2 berhenti sebelum runtime karena PostgreSQL sandbox tidak berjalan (TCP 5434 false, psql connection refused, pg_ctl no server running). Operator mengaktifkan kembali cluster sandbox D:/PROJECT/kopra-audit-pg18 di loopback 5434; TCP true, psql database tepat. Pemeriksaan READ ONLY menemukan 1 OWNER dan 3 pelanggan synthetic dari sesi .9 terputus, audit lock 0. Cleanup pemulihan terkontrol dengan exact IDs/names, target/database/cluster/lock dan open advances guard, gateway update_partner, akun dinonaktifkan, COMMIT; screenshot 20:24 menunjukkan active_users=0 dan active_partners=0. Bukan final PASS cleanup otomatis .9; kredensial runtime, manifest, ACL/reconciliation akan diperiksa ulang oleh regression gate. Percobaan ulang .10 screenshot 20:25 menunjukkan Gate 1 27/27 PASS dan prompt admin Gate 2; belum READY/live operational PASS. Tidak ada reset password, migrasi, drop data atau perubahan produksi.
+
+## Pembangunan V1 — Build First / Final Audit Later (2026-12-27)
+User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; uji otomatis dasar tetap dilakukan. Audit menyeluruh dilakukan setelah semua modul dibangun. Branch terpisah `build/kopra-v1` meneruskan kandidat 3A.5B/C; tidak mengubah ARUshop atau database lama.
+
+| Tahap | Status build | Bukti / pekerjaan tersisa |
+|---|---|---|
+| 3 Master data | 🟠 | Harga harian + pembacaan supplier/desa/gudang/harga; UI pelanggan lama dipertahankan. Integrasi role, anggota, 013 serta stabilisasi runtime masih pending. |
+| 4 Kasir pembelian | 🟠 | Kontrak command buat/validasi/tolak nota, bayar, preview daftar; UI nota resmi dan workflow khusus belum final. |
+| 5 Piutang | 🟠 | Kontrak pengajuan/persetujuan/cair/potong/pelunasan dan proyeksi saldo/aging/kartu; DB live belum diterapkan. |
+| 6 Gudang | 🟠 | Kontrak transfer/adjustment, lot/kartu stok/HPP; acceptance belum ada. |
+| 7 Penjualan | 🟠 | Draft/batal/kirim/terima pembayaran; susut jual 7% dan biaya per penjualan masih belum dibangun. |
+| 8 Akuntansi | 🟠 | Pengeluaran, mutasi kas, jurnal, COA dan laporan; tutup buku dan kebijakan final pending. |
+| 9 Dashboard/laporan | 🟠 | Workbench tabel, CSV halaman aktif dan print/PDF browser; dashboard grafik, Excel native, laporan/nota resmi belum final. |
+| 10 Integrasi ARUshop | ⬜ | Belum dimulai. ARUshop tidak diubah. |
+| 11 Audit final | ⬜ | Ditunda sampai seluruh implementasi selesai. |
+| 12 Deployment | ⬜ | Tidak boleh sebelum audit final dan approval aktivasi. |
+
+Increment 1: 25 command, 30 read model, gateway SQL 014 rollback-only dan workbench kandidat. Uji backend 131/131 (7 baru) dan UI kontrak existing 25/25 PASS, 2026-12-27; bukan live PostgreSQL/browser. Tidak ada centang hijau baru untuk subtahap yang belum terverifikasi. Rincian: `docs/v1-build.md`.
