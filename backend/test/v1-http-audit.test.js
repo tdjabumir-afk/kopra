@@ -24,6 +24,17 @@ test('V1 HTTP audit: all 41 operations, 44 reads and exports across six roles, s
  const server=await buildV1Server({opsPool,authPool,opsConfig,authConfig});server.listen(0,'127.0.0.1');await once(server,'listening');t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));});
  const origin='http://127.0.0.1:'+server.address().port;
  const request=async(path,{token,body,method=body===undefined?'GET':'POST',headers={}}={})=>{const response=await fetch(origin+'/api/v1/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json','Idempotency-Key':randomUUID()}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=await response.json();assert.equal(data.ok,response.ok);assert.ok(data.requestId);return{status:response.status,data};};
+ // Chat-generated link must open the same login page without weakening API or asset checks.
+ const landing=await fetch(origin+'/?utm_source=chatgpt.com',{redirect:'manual'});
+ assert.equal(landing.status,302);assert.equal(landing.headers.get('location'),'/');
+ const page=await fetch(origin+'/?utm_source=chatgpt.com');
+ assert.equal(page.status,200);assert.match(page.headers.get('content-type'),/text\/html/);
+ assert.match(await page.text(),/KOPRA/);
+ assert.equal((await fetch(origin+'/?utm_source=other')).status,405);
+ assert.equal((await fetch(origin+'/?utm_source=chatgpt.com&x=1')).status,405);
+ assert.equal((await fetch(origin+'/?utm_source=chatgpt.com',{method:'POST'})).status,405);
+ assert.equal((await fetch(origin+'/app.js?utm_source=chatgpt.com')).status,405);
+ assert.equal((await request('health?utm_source=chatgpt.com')).status,405);
  const opEntries=Object.entries(operations),readEntries=Object.entries(reads);
  for(const [name,op] of opEntries)assert.equal((await request('operations/'+name,{body:sample(op)})).status,401,name);
  for(const [name] of readEntries)for(const prefix of ['workbench','export'])assert.equal((await request(prefix+'/'+name)).status,401,name);
