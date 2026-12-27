@@ -352,16 +352,18 @@ User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; 
 
 | Tahap | Status build | Bukti / pekerjaan tersisa |
 |---|---|---|
-| 3 Master data | 🟠 | Kandidat CRUD pelanggan/pembeli (gateway 009–011), desa, gudang, harga, karyawan dan role; UI pelanggan lama dipertahankan. Guided UI, stabilisasi runtime/audit 013–014 pending. |
-| 4 Kasir pembelian | 🟠 | Kandidat buat/validasi/tolak nota, bayar, daftar dan cetak nota sandbox; guided workflow dan live acceptance pending. |
-| 5 Piutang | 🟠 | Kontrak pengajuan/persetujuan/cair/potong/pelunasan dan proyeksi saldo/aging/kartu; DB live belum diterapkan. |
-| 6 Gudang | 🟠 | Kontrak transfer/adjustment, lot/kartu stok/HPP; acceptance belum ada. |
-| 7 Penjualan | 🟠 | Kandidat draft/batal/kirim/terima pembayaran, susut jual 7%, biaya transport/tenaga kerja, faktur dan laba per penjualan; belum uji live; koreksi biaya/pre-delivery policy pending. |
-| 8 Akuntansi | 🟠 | Kandidat pengeluaran, mutasi kas, jurnal, COA, laporan, tutup buku WIT snapshot immutable; kebijakan koreksi dan audit nyata pending. |
-| 9 Dashboard/laporan | 🟠 | Dashboard KPI/grafik, laporan, print nota/faktur sandbox, CSV dan Excel native halaman aktif. PDF via browser print, filter/ekspor menyeluruh dan UAT pending. |
-| 10 Integrasi ARUshop | ⬜ | Belum dimulai. ARUshop tidak diubah. |
-| 11 Audit final | ⬜ | Ditunda sampai seluruh implementasi selesai. |
-| 12 Deployment | ⬜ | Tidak boleh sebelum audit final dan approval aktivasi. |
+| 1 Fondasi | 🔵 | Arsitektur/schema KOPRA terpisah, replay 001–014 checksum/guard, UI kandidat dan runbook tersedia; verifikasi audit akhir pending. |
+| 2 Backend/keamanan | 🔵 | Gateway restricted auth/ops, RBAC dan sesi, idempotency, role credentials dan startup fail-closed; ACL/HTTP/PostgreSQL live pending. |
+| 3 Master data | 🔵 | CRUD pelanggan/pembeli, desa, gudang, harga, karyawan/role; pemilih referensi dan profile version, UI pelanggan lama dipertahankan; acceptance pending. |
+| 4 Kasir pembelian | 🔵 | Draft/validasi/tolak/bayar, kg exact, susut 7%, koreksi OWNER terbatas stok utuh/tanpa pembayaran/perubahan HPP, nota dan histori; audit pending. |
+| 5 Piutang/utang | 🔵 | Pengajuan/persetujuan/cair, potong/cicilan/pelunasan, saldo/aging/kartu, utang pembelian dan piutang pembeli, filter/ekspor; audit pending. |
+| 6 Gudang | 🔵 | Stok fisik, transfer, shrink/opname, lot/kartu dan HPP; concurrency/rekonsiliasi live pending. |
+| 7 Penjualan | 🔵 | Draft/batal/kirim/terima pembayaran, susut jual 7%, biaya draft/delivered, koreksi biaya, faktur/laba; retur delivered tidak otomatis; acceptance pending. |
+| 8 Akuntansi | 🔵 | Kas/bank/shift, COA, jurnal, buku besar, laporan, tutup buku WIT dan koreksi append-only; audit keuangan pending. |
+| 9 Dashboard/laporan | 🔵 | KPI/grafik pembelian/penjualan/laba, filter dan export CSV/Excel/PDF via print, nota/faktur; UAT dan browser/PDF live pending. |
+| 10 Integrasi ARUshop | 🔵 (rencana) | Desain 10A–10J, preflight read-only metadata copy, deployment/rollback gates; belum ada backup/restore, migrasi integrasi, backend merge atau regresi nyata. ARUshop tidak diubah. |
+| 11 Audit final | ⬜ | Checklist 11A–11N dan synthetic HTTP harness siap; belum dijalankan. |
+| 12 Deployment | ⬜ | Hanya setelah audit/compatibility lulus dan approval aktivasi terpisah. |
 
 Increment 1: 25 command, 30 read model, gateway SQL 014 rollback-only dan workbench kandidat. Uji backend 131/131 (7 baru) dan UI kontrak existing 25/25 PASS, 2026-12-27; bukan live PostgreSQL/browser. Tidak ada centang hijau baru untuk subtahap yang belum terverifikasi. Rincian: `docs/v1-build.md`.
 
@@ -378,3 +380,5 @@ Increment 4 (2026-12-27): pemilih referensi transaksi sesuai role, status, jenis
 Increment 5 (2026-12-27): provisioning kandidat baru 1–14 checksum/guard, marker database, role runtime SCRAM dan bootstrap Owner atomik, inspect read-only, launcher loopback, runbook audit dan CI source checks. Backend 146/146 PASS, UI kontrak 25/25 PASS, syntax PASS. PostgreSQL/PowerShell nyata belum dijalankan; bukan audit final. Tidak mengubah database atau ARUshop.
 
 Increment 6 (2026-12-27): OWNER-only koreksi nota pembelian sah terbatas stok utuh/tanpa pembayaran atau perubahan HPP, koreksi biaya dengan jurnal balik, biaya transport/tenaga kerja draft/delivered, status reversal, buku besar, grafik pembelian dan penjualan, input kg exact. Migrasi 014 tetap rollback-only; audit PostgreSQL/browser menyusul.
+
+Increment 7 (2026-12-27): design integrasi/deployment 10A–10J, read-only inventory preflight copy 5435, synthetic HTTP audit harness 10 kelompok, oracle finansial dan checklist 11A–11N. Backend 156/156 PASS, UI kontrak 25/25, syntax/generator PASS. Source tahap 1–9 siap audit final dalam scope kandidat; tahap 10 design/preflight siap, migrasi/integrasi/regresi nyata menunggu approved copy. Tahap 11 belum dilaksanakan dan 12 tidak diaktifkan; sisa acceptance, audit, integrasi nyata, dan deployment berizin. ARUshop tidak berubah.

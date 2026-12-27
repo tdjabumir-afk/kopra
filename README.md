@@ -50,3 +50,7 @@ Jika migrasi gagal, jangan hapus database; simpan log error untuk diagnosis. Gun
 4. Uji keamanan, TLS, dan audit pembukuan sebelum transaksi sebenarnya.
 
 Repository hanya menyimpan source code dan data uji buatan. Tidak ada password riil, database aktif, backup, atau data pelanggan yang boleh di-commit. Klasifikasi arus kas dan kebijakan akuntansi perlu konfirmasi akuntan. Database tahap ini belum merupakan aplikasi produksi.
+
+## KOPRA V1 candidate (branch build/kopra-v1)
+
+Candidate source for all operational modules is maintained separately from main and any ARUshop service. See [V1 build log](docs/v1-build.md), [isolated sandbox runbook](docs/v1-sandbox-runbook.md), [integration/deployment design](docs/v1-integration-deployment.md), and [final audit checklist](docs/v1-final-audit-checklist.md). All live audit and activation gates remain pending; do not apply the generated 014 SQL to a production or shared database.
