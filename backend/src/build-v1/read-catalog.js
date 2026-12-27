@@ -20,7 +20,7 @@ export const reads=Object.freeze({
  'kulakan-aging':entry('receivable','v_kulakan_aging','partner_id,name,current_amount,overdue_1_30,overdue_31_60,overdue_61_90,overdue_over_90,outstanding','partner_id',finance),
  'kulakan-card':entry('receivable','v_kulakan_card','id,partner_id,advance_id,kind,reference,amount,created_at,running_balance','id DESC',finance),
  'purchase-receipts':entry('purchase','v_v1_purchase_receipts','id,receipt_no,partner,warehouse,grade,gross_g,tare_g,net_g,shrink_g,pay_g,price_per_kg,total,paid,offset_amount,outstanding,validated_at','id DESC',['OWNER','ADMIN','TIMBANG','KASIR','AKUNTAN']),
- 'purchase-payables':entry('purchase','v_purchase_receivables','id,receipt_no,partner_id,partner,net_g,shrink_g,pay_g,total,paid,offset_amount,outstanding,payment_status','id DESC',finance),
+ 'purchase-payables':entry('purchase','v_purchase_receivables','id,receipt_no,partner_id,partner,net_g,shrink_g,pay_g,total,paid,offset_amount,outstanding,payment_status,validated_at','id DESC',finance),
  lots:entry('warehouse','stock_lots','id,purchase_id,warehouse_id,grade,qty_g,created_at','id DESC',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  stock:entry('warehouse','v_stock','warehouse_id,warehouse,grade,qty_g,value,avg_cost_per_kg','warehouse_id,grade',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  'stock-card':entry('warehouse','stock_moves','id,lot_id,kind,qty_g,value,reference,created_at','id DESC',['OWNER','ADMIN','GUDANG','AKUNTAN']),
