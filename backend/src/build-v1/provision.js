@@ -101,14 +101,39 @@ async function bootstrap(secrets){
  await c.query('COMMIT');begun=false;
  }catch(e){if(begun)await c.query('ROLLBACK').catch(()=>{});throw e;}finally{await c.end();}
 }
+export function validateRotationSecrets(env){
+ const {KOPRA_V1_ADMIN_PASSWORD:admin,KOPRA_V1_AUTH_PASSWORD:auth,KOPRA_V1_OPS_PASSWORD:ops}=env;
+ expect(typeof admin==='string'&&admin.length>0,'ADMIN_PASSWORD_REQUIRED');
+ for(const password of [auth,ops])expect(typeof password==='string'&&/^[\x21-\x7e]{16,128}$/.test(password),'RUNTIME_PASSWORD_REQUIRED');
+ expect(new Set([admin,auth,ops]).size===3,'CREDENTIALS_MUST_DIFFER');
+ return {admin,auth,ops};
+}
+async function rotateRuntime(secrets){
+ const c=clientFor(target,secrets.admin);await c.connect();let begun=false;
+ try{
+ await c.query('BEGIN READ WRITE');begun=true;await identify(c,target);
+ const {rows:[lock]}=await c.query('SELECT pg_try_advisory_xact_lock(883740129) locked');expect(lock.locked,'PROVISION_BUSY');
+ const {rows:[r]}=await c.query('SELECT array_agg(version ORDER BY version) versions FROM kopra.migrations');expect(exactManifest(r.versions,14),'MANIFEST_MISMATCH');
+ const {rows:[activity]}=await c.query("SELECT NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend') idle");expect(activity.idle,'SANDBOX_IN_USE');
+ await c.query('LOCK TABLE kopra.users, kopra.partners, kopra.journal_entries, kopra.sales IN SHARE MODE');
+ const {rows:[state]}=await c.query("SELECT (SELECT count(*)=1 AND bool_and(username='owner' AND role_code='OWNER' AND active) FROM kopra.users) owner_only,NOT EXISTS(SELECT FROM kopra.partners) empty_partners,NOT EXISTS(SELECT FROM kopra.journal_entries) empty_journal,NOT EXISTS(SELECT FROM kopra.sales) empty_sales");
+ expect(Object.values(state).every(v=>v===true),'NOT_FRESH_SANDBOX');
+ const {rows:runtime}=await c.query("SELECT rolname,rolpassword IS NOT NULL configured,rolcanlogin AND NOT(rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication OR rolbypassrls) AND NOT EXISTS(SELECT FROM pg_auth_members m WHERE m.member=pg_authid.oid OR m.roleid=pg_authid.oid) restricted FROM pg_authid WHERE rolname=ANY($1::text[]) ORDER BY rolname",[[target+'_auth',target+'_ops']]);
+ expect(runtime.length===2&&runtime.every(r=>r.configured&&r.restricted),'RUNTIME_NOT_CONFIGURED');
+ for(const [role,password] of [[target+'_auth',secrets.auth],[target+'_ops',secrets.ops]])await c.query("ALTER ROLE "+role+" PASSWORD '"+scramVerifier(password)+"'");
+ await c.query('COMMIT');begun=false;
+ }catch(e){if(begun)await c.query('ROLLBACK').catch(()=>{});throw e;}finally{await c.end();}
+ await verifyRuntime(secrets);
+}
 async function verifyRuntime(secrets){
  const configs={auth:{db:{...adminConfig(target,secrets.auth),user:target+'_auth'}},ops:{db:{...adminConfig(target,secrets.ops),user:target+'_ops'}}};
- const auth=new pg.Pool(configs.auth.db),ops=new pg.Pool(configs.ops.db);try{await checkGateway(ops,configs.ops);await checkAuthDatabase(auth,{authDb:configs.auth.db});const owner=await lookupUser(auth,'owner');expect(owner?.active===true&&owner.role_code==='OWNER'&&await verifyPassword(secrets.owner,owner.password_hash),'OWNER_LOGIN_FAILED');}finally{await Promise.allSettled([auth.end(),ops.end()]);}
+ const auth=new pg.Pool(configs.auth.db),ops=new pg.Pool(configs.ops.db);try{await checkGateway(ops,configs.ops);await checkAuthDatabase(auth,{authDb:configs.auth.db});const owner=await lookupUser(auth,'owner');expect(owner?.active===true&&owner.role_code==='OWNER'&&(secrets.owner===undefined||await verifyPassword(secrets.owner,owner.password_hash)),'OWNER_LOGIN_FAILED');}finally{await Promise.allSettled([auth.end(),ops.end()]);}
 }
 export async function inspect(password){const c=clientFor(target,password);await c.connect();try{await identify(c,target);const {rows:[r]}=await c.query("SELECT to_regclass('kopra.migrations') IS NOT NULL AS manifest_exists");if(!r.manifest_exists)return {target,manifest:[],status:'INCOMPLETE'};const {rows}=await c.query('SELECT version FROM kopra.migrations ORDER BY version');return {target,manifest:rows.map(r=>r.version),status:exactManifest(rows.map(r=>r.version),14)?'MANIFEST_COMPLETE_ONLY':'INCOMPLETE'};}finally{await c.end();}}
 async function main(){
  const mode=process.argv[2];expect(process.env.KOPRA_V1_SANDBOX==='I_UNDERSTAND_CANDIDATE_ONLY','OPT_IN_REQUIRED');
  if(mode==='--inspect'){expect(process.argv.length===3&&process.env.KOPRA_V1_ADMIN_PASSWORD,'ADMIN_PASSWORD_REQUIRED');console.log(JSON.stringify(await inspect(process.env.KOPRA_V1_ADMIN_PASSWORD)));return;}
+ if(mode==='--rotate-runtime-credentials'){expect(process.argv.length===3,'INVALID_MODE');await rotateRuntime(validateRotationSecrets(process.env));console.log('Sandbox runtime credentials rotated; both restricted connections verified. Owner unchanged.');return;}
  expect(['--provision-fresh','--initialize-fresh-credentials'].includes(mode),'INVALID_MODE');
  const secrets=validateSecrets(process.env);if(mode==='--provision-fresh'){
  expect(process.argv.length===4,'ABSOLUTE_PSQL_PATH_REQUIRED');const path=process.argv[3];checkPsql(path);const replay=buildProvisionReplay();

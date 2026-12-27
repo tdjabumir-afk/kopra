@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash,createHmac,pbkdf2Sync} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {buildProvisionReplay,checkAdminIdentity,validateSecrets,scramVerifier,psqlEnvironment,roles,target} from '../src/build-v1/provision.js';
+import {buildProvisionReplay,checkAdminIdentity,validateSecrets,validateRotationSecrets,scramVerifier,psqlEnvironment,roles,target} from '../src/build-v1/provision.js';
 
 test('fresh replay includes all fourteen checksum pinned sources and exact guard before each migration',()=>{
  const files=buildProvisionReplay();assert.equal(Object.keys(files).length,14);
@@ -43,4 +43,13 @@ test('CLI is fail closed before any database connection without opt-in or proper
  assert.equal(result.status,1);assert.match(result.stderr,/OPT_IN_REQUIRED/);
  const bad=spawnSync(process.execPath,[fileURLToPath(script),'--provision-fresh'],{env:{...env,KOPRA_V1_SANDBOX:'I_UNDERSTAND_CANDIDATE_ONLY'},encoding:'utf8'});
  assert.equal(bad.status,1);assert.match(bad.stderr,/ADMIN_PASSWORD_REQUIRED/);
+});
+
+test('runtime recovery accepts existing short admin but never short or shared runtime passwords',()=>{
+ const env={...secrets,KOPRA_V1_ADMIN_PASSWORD:'abc',KOPRA_V1_OWNER_PASSWORD:undefined};
+ assert.deepEqual(validateRotationSecrets(env),{admin:'abc',auth:secrets.KOPRA_V1_AUTH_PASSWORD,ops:secrets.KOPRA_V1_OPS_PASSWORD});
+ for(const bad of [{KOPRA_V1_ADMIN_PASSWORD:''},{KOPRA_V1_AUTH_PASSWORD:'abc'},{KOPRA_V1_OPS_PASSWORD:'abc'},{KOPRA_V1_OPS_PASSWORD:secrets.KOPRA_V1_AUTH_PASSWORD},{KOPRA_V1_ADMIN_PASSWORD:secrets.KOPRA_V1_AUTH_PASSWORD}])assert.throws(()=>validateRotationSecrets({...env,...bad}));
+ const script=new URL('../src/build-v1/provision.js',import.meta.url);
+ const result=spawnSync(process.execPath,[fileURLToPath(script),'--rotate-runtime-credentials'],{env:{...process.env,...env,KOPRA_V1_SANDBOX:'I_UNDERSTAND_CANDIDATE_ONLY',KOPRA_V1_AUTH_PASSWORD:'abc'},encoding:'utf8'});
+ assert.equal(result.status,1);assert.match(result.stderr,/RUNTIME_PASSWORD_REQUIRED/);
 });
