@@ -25,24 +25,46 @@ export function makeAuditClient(transport=fetch){
  }
  return {request,login:async(username,password)=>{const r=await request('auth/login',{body:{username,password}});require(/^[0-9a-f]{64}$/.test(r.token),'TOKEN_CONTRACT');return r;},read:(token,report,filters={})=>request('workbench/'+report+'?'+new URLSearchParams({limit:'100',...filters}),{token}),op:(token,action,payload={},key=randomUUID(),expect=[201])=>{require(Object.hasOwn(operations,action),'INVALID_AUDIT_ACTION');return request('operations/'+action,{token,body:payload,key,expect})}};
 }
-export async function assertFresh(api,owner){
+export async function assertFresh(api,owner,{preserveTestPartnerId=null}={}){
+ require(preserveTestPartnerId===null||/^[1-9][0-9]{0,18}$/.test(preserveTestPartnerId),'INVALID_PRESERVED_PARTNER_ID');
  const health=await api.request('health');same(health.mode,'sandbox-v1-build','WRONG_HTTP_MODE');
  const catalog=await api.request('workbench',{token:owner.token});same(catalog.user.role,'OWNER','OWNER_REQUIRED');
  require(Object.keys(catalog.operations).length===Object.keys(operations).length&&Object.keys(operations).every(n=>Object.hasOwn(catalog.operations,n))&&Object.keys(catalog.reads).length===Object.keys(reads).length&&Object.keys(reads).every(n=>Object.hasOwn(catalog.reads,n)),'WRONG_CANDIDATE_VERSION');
- for(const report of freshReports){const r=await api.read(owner.token,report);require(r.data.length===0&&!r.hasMore,'NOT_EMPTY_'+report.toUpperCase().replaceAll('-','_'));}
+ for(const report of freshReports){const r=await api.read(owner.token,report);if(report==='suppliers'&&preserveTestPartnerId!==null){require(r.data.length===1&&!r.hasMore&&r.data[0].id===preserveTestPartnerId,'PRESERVED_PARTNER_MISMATCH');}else require(r.data.length===0&&!r.hasMore,'NOT_EMPTY_'+report.toUpperCase().replaceAll('-','_'));}
  const em=await api.read(owner.token,'employees');require(em.data.length===1&&em.data[0].username==='owner'&&em.data[0].role_code==='OWNER'&&!em.hasMore,'NOT_FRESH_EMPLOYEES');
  const wh=await api.read(owner.token,'warehouses');require(wh.data.length===1&&wh.data[0].code==='GDG-001','NOT_FRESH_WAREHOUSE');
  const d=await api.read(owner.token,'dashboard');for(const k of ['cash_balance','bank_balance','stock_grams','stock_value','kulakan_outstanding','purchase_payable','sale_receivable'])same(d.data[0][k],'0','NONZERO_STARTING_BALANCE');
  return wh.data[0].id;
 }
-export async function runSynthetic(ownerPassword,{api=makeAuditClient(),progress=()=>{}}={}){
+// Authentication and GET-only report inspection; never calls an operation.
+export async function inspectAudit(ownerPassword,{api=makeAuditClient()}={}){
+ require(typeof ownerPassword==='string'&&ownerPassword.length>=12,'OWNER_PASSWORD_REQUIRED');
+ const health=await api.request('health');same(health.mode,'sandbox-v1-build','WRONG_HTTP_MODE');
+ let owner;try{owner=await api.login('owner',ownerPassword);}catch(e){throw stop('OWNER_LOGIN_'+(/^[A-Z0-9_]{1,55}$/.test(e?.code??'')?e.code:'FAILED'));}
+ try{
+  const catalog=await api.request('workbench',{token:owner.token});same(catalog.user.role,'OWNER','OWNER_REQUIRED');
+  require(Object.keys(catalog.operations).length===Object.keys(operations).length&&Object.keys(operations).every(n=>Object.hasOwn(catalog.operations,n))&&Object.keys(catalog.reads).length===Object.keys(reads).length&&Object.keys(reads).every(n=>Object.hasOwn(catalog.reads,n)),'WRONG_CANDIDATE_VERSION');
+  const counts={},blockers=[];let singlePartnerId=null;
+  for(const report of freshReports){const r=await api.read(owner.token,report);counts[report]={returned:r.data.length,hasMore:!!r.hasMore};if(r.data.length||r.hasMore)blockers.push('NOT_EMPTY_'+report.toUpperCase().replaceAll('-','_'));if(report==='suppliers'&&r.data.length===1&&!r.hasMore&&/^[1-9][0-9]{0,18}$/.test(r.data[0].id))singlePartnerId=r.data[0].id;}
+  const em=await api.read(owner.token,'employees');if(em.data.length!==1||em.data[0].username!=='owner'||em.data[0].role_code!=='OWNER'||em.hasMore)blockers.push('NOT_FRESH_EMPLOYEES');
+  const wh=await api.read(owner.token,'warehouses');if(wh.data.length!==1||wh.data[0].code!=='GDG-001'||wh.hasMore)blockers.push('NOT_FRESH_WAREHOUSE');
+  const d=await api.read(owner.token,'dashboard');for(const k of ['cash_balance','bank_balance','stock_grams','stock_value','kulakan_outstanding','purchase_payable','sale_receivable'])if(String(d.data[0]?.[k])!=='0')blockers.push('NONZERO_'+k.toUpperCase());
+  return {scope:'READ_ONLY_REPORTS_AND_AUTH',fresh:blockers.length===0,blockers,counts,singlePartnerId,ownerLogin:true};
+ }finally{try{await api.request('auth/logout',{token:owner.token,method:'POST'});}catch{/* no business operations */}}
+}
+async function snapshotPreserved(api,token,id){
+ const result=await api.read(token,'partner-profiles',{id});
+ require(result.data.length===1&&!result.hasMore&&result.data[0].id===id,'PRESERVED_PARTNER_MISMATCH');
+ return JSON.stringify(result.data[0]);
+}
+export async function runSynthetic(ownerPassword,{api=makeAuditClient(),progress=()=>{},preserveTestPartnerId=null}={}){
  require(typeof ownerPassword==='string'&&ownerPassword.length>=12,'OWNER_PASSWORD_REQUIRED');
  const expected=expectedAudit(),stage=label=>progress(label),auths=[];
  const initialHealth=await api.request('health');same(initialHealth.mode,'sandbox-v1-build','WRONG_HTTP_MODE');
  await api.request('workbench',{expect:[401]});
  const owner=await api.login('owner',ownerPassword),O=owner.token;auths.push(O);
  try{
- const base=await assertFresh(api,owner);stage('01 FRESH_TARGET_AND_AUTH');
+ const base=await assertFresh(api,owner,{preserveTestPartnerId});const preserved=preserveTestPartnerId===null?null:await snapshotPreserved(api,O,preserveTestPartnerId);stage('01 FRESH_TARGET_AND_AUTH');
  await api.request('auth/login',{body:{username:'owner',password:randomBytes(24).toString('base64url')},expect:[401]});
  const suffix=randomBytes(5).toString('hex'),users={};
  async function op(token,action,payload={},key,expect){return api.op(token,action,payload,key,expect);}
@@ -57,6 +79,7 @@ export async function runSynthetic(ownerPassword,{api=makeAuditClient(),progress
  const village=await id(A,'v1_create_village',{name:'SYNTHETIC Desa '+suffix,island:'SYNTHETIC'}),warehouse=await id(A,'v1_create_warehouse',{name:'SYNTHETIC Gudang '+suffix,code:'AUD-'+suffix});
  const partner=async(kind,credit)=>id(A,'create_partner',{kind,name:'SYNTHETIC '+kind+' '+suffix,village,phone:'',bank:'',credit});
  const collector=await partner('PENGUMPUL','5000000'),farmer=await partner('PETANI','0'),buyer=await partner('PEMBELI','0');
+ require(new Set([collector,farmer,buyer]).size===3&&![collector,farmer,buyer].includes(preserveTestPartnerId),'SYNTHETIC_PARTNER_COLLISION');
  const profile=await row(A,'partner-profiles',{id:collector});
  await op(A,'edit_partner',{id:collector,version:profile.profile_version,name:'SYNTHETIC Collector '+suffix,village,credit:'5000000'});
  await op(A,'edit_partner',{id:collector,version:profile.profile_version,name:'STALE',village,credit:'5000000'},undefined,[409]);
@@ -101,9 +124,10 @@ export async function runSynthetic(ownerPassword,{api=makeAuditClient(),progress
  const ledger=await api.read(F,'ledger',{account:'BANK'});require(ledger.data.length>0&&ledger.data.every(r=>r.account_code==='BANK'),'LEDGER_FILTER_FAILED');
  stage('09_REPORTS_AND_RECONCILIATION');
  for(const u of Object.values(users)){await op(O,'v1_set_employee',{id:u.id,name:u.name,employeeRole:Object.keys(users).find(k=>users[k]===u),active:false});await api.request('workbench',{token:u.token,expect:[401]});}
+ if(preserveTestPartnerId!==null){same(await snapshotPreserved(api,O,preserveTestPartnerId),preserved,'PRESERVED_PARTNER_CHANGED');stage('10_PRESERVED_TEST_PARTNER_UNCHANGED');}
  stage('10_SESSION_REVOCATION');
  return {scope:'SYNTHETIC_HTTP_FLOW_ONLY; manual database, browser, backup/restore and ARUshop copy regression still required',expected,reconciliation:9,completed:true,fixturePolicy:'Retained synthetic financial and audit records; synthetic employee accounts disabled.'};
  }finally{for(const token of auths){try{await api.request('auth/logout',{token,method:'POST'});}catch{/* expiry or offline: never retry writes */}}}
 }
-async function main(){require(process.argv.length===3&&process.argv[2]==='--run-synthetic'&&process.env.KOPRA_V1_AUDIT==='I_UNDERSTAND_SYNTHETIC_WRITE_ONLY','AUDIT_OPT_IN_REQUIRED');const result=await runSynthetic(process.env.KOPRA_V1_OWNER_PASSWORD,{progress:s=>console.log('PASS '+s)});console.log(JSON.stringify(result,null,2));}
+async function main(){if(process.argv.length===3&&process.argv[2]==='--inspect-readonly'){console.log(JSON.stringify(await inspectAudit(process.env.KOPRA_V1_OWNER_PASSWORD),null,2));return;}require(process.argv.length===3&&process.argv[2]==='--run-synthetic'&&process.env.KOPRA_V1_AUDIT==='I_UNDERSTAND_SYNTHETIC_WRITE_ONLY','AUDIT_OPT_IN_REQUIRED');const result=await runSynthetic(process.env.KOPRA_V1_OWNER_PASSWORD,{progress:s=>console.log('PASS '+s),preserveTestPartnerId:process.env.KOPRA_V1_PRESERVE_TEST_PARTNER_ID||null});console.log(JSON.stringify(result,null,2));}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('STOP: '+(/^[A-Z0-9_]{1,80}$/.test(e?.code??'')?e.code:'SYNTHETIC_AUDIT_FAILED')+'. Do not rerun against existing fixtures; inspect isolated sandbox.');process.exitCode=1;});
