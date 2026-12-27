@@ -6,10 +6,15 @@ SET LOCAL lock_timeout='5s';
 SET LOCAL statement_timeout='30s';
 DO $$ BEGIN
  IF current_database()<>'kopra_test_v1_build' OR current_user<>'postgres' OR inet_server_port() IS DISTINCT FROM 5434 OR inet_server_addr() IS DISTINCT FROM '127.0.0.1'::inet OR current_setting('server_version_num')::int NOT BETWEEN 180000 AND 189999
+ OR lower(replace(current_setting('data_directory'),chr(92),'/'))<>'d:/project/kopra-audit-pg18'
  OR (SELECT array_agg(version ORDER BY version) FROM kopra.migrations) IS DISTINCT FROM ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13]
  OR EXISTS(SELECT FROM kopra.users) OR EXISTS(SELECT FROM kopra.partners) OR EXISTS(SELECT FROM kopra.journal_entries) OR EXISTS(SELECT FROM kopra.sales)
  THEN RAISE EXCEPTION 'STOP: expected fresh independent V1 build sandbox with migration 013'; END IF;
 END $$;
+-- Separate physical delivery weight from billable sales weight (7%); fresh empty sandbox only.
+ALTER TABLE kopra.sales ADD COLUMN shrink_pct numeric(5,2) NOT NULL DEFAULT 7 CHECK(shrink_pct=7), ADD COLUMN shrink_g bigint GENERATED ALWAYS AS (round(qty_g::numeric*0.07)::bigint) STORED, ADD COLUMN pay_g bigint GENERATED ALWAYS AS (qty_g-round(qty_g::numeric*0.07)::bigint) STORED;
+ALTER TABLE kopra.sales ALTER COLUMN total SET EXPRESSION AS (round((qty_g-round(qty_g::numeric*0.07))::numeric*price_per_kg/1000)::bigint);
+-- Existing new_sale/deliver_sale still reserve and deduct qty_g (physical grams) exactly once.
 CREATE ROLE kopra_test_v1_build_ops LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
 CREATE ROLE kopra_test_v1_build_ops_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT CONNECT ON DATABASE kopra_test_v1_build TO kopra_test_v1_build_ops;
@@ -235,7 +240,7 @@ BEGIN
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,lot_id::text AS lot_id,kind::text AS kind,cycle::text AS cycle,base_g::text AS base_g,standard_g::text AS standard_g,actual_g::text AS actual_g,actual_loss_g::text AS actual_loss_g,variance_g::text AS variance_g,status::text AS status FROM kopra.v_stock_shrink ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
  WHEN 'sales' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','GUDANG','KASIR','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
-  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,buyer_id::text AS buyer_id,lot_id::text AS lot_id,qty_g::text AS qty_g,price_per_kg::text AS price_per_kg,total::text AS total,cost::text AS cost,paid::text AS paid,status::text AS status,due_date::text AS due_date FROM kopra.sales ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
+  SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,buyer_id::text AS buyer_id,lot_id::text AS lot_id,qty_g::text AS qty_g,shrink_pct::text AS shrink_pct,shrink_g::text AS shrink_g,pay_g::text AS pay_g,price_per_kg::text AS price_per_kg,total::text AS total,cost::text AS cost,paid::text AS paid,status::text AS status,due_date::text AS due_date FROM kopra.sales ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
  WHEN 'sale-receivables' THEN
   IF NOT v_role=ANY(ARRAY['OWNER','ADMIN','AKUNTAN']) THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(x ORDER BY x._ordinal),'[]'::jsonb) INTO v_result FROM (SELECT row_number() OVER (ORDER BY id DESC) AS _ordinal,id::text AS id,buyer_id::text AS buyer_id,buyer::text AS buyer,qty_g::text AS qty_g,total::text AS total,cost::text AS cost,paid::text AS paid,outstanding::text AS outstanding,due_date::text AS due_date,gross_profit::text AS gross_profit FROM kopra.v_sale_receivables ORDER BY id DESC LIMIT p_limit+1 OFFSET p_offset) x;
@@ -273,9 +278,11 @@ BEGIN
  RETURN jsonb_build_object('data',coalesce((SELECT jsonb_agg(e - '_ordinal' ORDER BY ord) FROM jsonb_array_elements(v_result) WITH ORDINALITY AS t(e,ord) WHERE ord<=p_limit),'[]'::jsonb),'hasMore',jsonb_array_length(v_result)>p_limit);
 END $$;
 REVOKE ALL ON FUNCTION kopra.v1_dispatch(bigint,text,jsonb,boolean),kopra.v1_execute(bigint,uuid,text,jsonb),kopra.v1_read(bigint,text,integer,integer) FROM PUBLIC;
+GRANT CREATE ON SCHEMA kopra TO kopra_test_v1_build_ops_owner;
 ALTER FUNCTION kopra.v1_dispatch(bigint,text,jsonb,boolean) OWNER TO kopra_test_v1_build_ops_owner;
 ALTER FUNCTION kopra.v1_execute(bigint,uuid,text,jsonb) OWNER TO kopra_test_v1_build_ops_owner;
 ALTER FUNCTION kopra.v1_read(bigint,text,integer,integer) OWNER TO kopra_test_v1_build_ops_owner;
+REVOKE CREATE ON SCHEMA kopra FROM kopra_test_v1_build_ops_owner;
 GRANT EXECUTE ON FUNCTION kopra.v1_execute(bigint,uuid,text,jsonb),kopra.v1_read(bigint,text,integer,integer) TO kopra_test_v1_build_ops;
 INSERT INTO kopra.migrations(version,name) VALUES(14,'V1 candidate restricted operations');
 -- Deliberately rollback-only until final replay, SQL ACL and acceptance audit.

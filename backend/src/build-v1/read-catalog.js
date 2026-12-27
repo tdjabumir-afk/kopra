@@ -20,7 +20,7 @@ export const reads=Object.freeze({
  stock:entry('warehouse','v_stock','warehouse_id,warehouse,grade,qty_g,value,avg_cost_per_kg','warehouse_id,grade',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  'stock-card':entry('warehouse','stock_moves','id,lot_id,kind,qty_g,value,reference,created_at','id DESC',['OWNER','ADMIN','GUDANG','AKUNTAN']),
  adjustments:entry('warehouse','v_stock_shrink','id,lot_id,kind,cycle,base_g,standard_g,actual_g,actual_loss_g,variance_g,status','id DESC',['OWNER','ADMIN','GUDANG','AKUNTAN']),
- sales:entry('sale','sales','id,buyer_id,lot_id,qty_g,price_per_kg,total,cost,paid,status,due_date','id DESC',['OWNER','ADMIN','GUDANG','KASIR','AKUNTAN']),
+ sales:entry('sale','sales','id,buyer_id,lot_id,qty_g,shrink_pct,shrink_g,pay_g,price_per_kg,total,cost,paid,status,due_date','id DESC',['OWNER','ADMIN','GUDANG','KASIR','AKUNTAN']),
  'sale-receivables':entry('sale','v_sale_receivables','id,buyer_id,buyer,qty_g,total,cost,paid,outstanding,due_date,gross_profit','id DESC',finance),
  payments:entry('cash','payments','id,purchase_id,sale_id,amount,created_at','id DESC',['OWNER','ADMIN','KASIR','AKUNTAN']),
  expenses:entry('accounting','expenses','id,category,notes,amount,created_at','id DESC',finance),

@@ -356,7 +356,7 @@ User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; 
 | 4 Kasir pembelian | 🟠 | Kontrak command buat/validasi/tolak nota, bayar, preview daftar; UI nota resmi dan workflow khusus belum final. |
 | 5 Piutang | 🟠 | Kontrak pengajuan/persetujuan/cair/potong/pelunasan dan proyeksi saldo/aging/kartu; DB live belum diterapkan. |
 | 6 Gudang | 🟠 | Kontrak transfer/adjustment, lot/kartu stok/HPP; acceptance belum ada. |
-| 7 Penjualan | 🟠 | Draft/batal/kirim/terima pembayaran; susut jual 7% dan biaya per penjualan masih belum dibangun. |
+| 7 Penjualan | 🟠 | Draft/batal/kirim/terima pembayaran; susut jual 7% dibuat di kandidat SQL 014 dan preview berat, belum uji live; biaya per penjualan masih pending. |
 | 8 Akuntansi | 🟠 | Pengeluaran, mutasi kas, jurnal, COA dan laporan; tutup buku dan kebijakan final pending. |
 | 9 Dashboard/laporan | 🟠 | Workbench tabel, CSV halaman aktif dan print/PDF browser; dashboard grafik, Excel native, laporan/nota resmi belum final. |
 | 10 Integrasi ARUshop | ⬜ | Belum dimulai. ARUshop tidak diubah. |
@@ -364,3 +364,7 @@ User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; 
 | 12 Deployment | ⬜ | Tidak boleh sebelum audit final dan approval aktivasi. |
 
 Increment 1: 25 command, 30 read model, gateway SQL 014 rollback-only dan workbench kandidat. Uji backend 131/131 (7 baru) dan UI kontrak existing 25/25 PASS, 2026-12-27; bukan live PostgreSQL/browser. Tidak ada centang hijau baru untuk subtahap yang belum terverifikasi. Rincian: `docs/v1-build.md`.
+
+Increment 2 (2026-12-27): susut jual 7% pada generated total kandidat 014, berat fisik tetap terpisah dari berat bayar, preview berat pembelian/penjualan exact bigint, preparer replay 007–014 checksum dan guard target. Tidak ada migrasi dijalankan; final live audit tetap menunggu.
+
+Uji ulang Increment 2: backend 133/133 PASS (9 tes build), 2026-12-27.

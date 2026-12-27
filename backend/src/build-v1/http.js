@@ -6,7 +6,7 @@ import {operations,enums} from './catalog.js';
 import {reads} from './read-catalog.js';
 import {checkGateway,executeOperation,readOperation} from './gateway.js';
 import {checkAuthDatabase,createAuth,lookupUser} from '../auth.js';
-const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']]]);
+const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/weight.js',['weight.js','text/javascript']]]);
 const error=(status)=>Object.assign(Error('REQUEST_ERROR'),{status});
 async function body(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))throw error(400);const chunks=[];let size=0;for await(const b of req){size+=b.length;if(size>8192)throw error(413);chunks.push(b)}try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{throw error(400)}}
 export async function buildV1Server({opsPool,authPool,opsConfig,authConfig}){
