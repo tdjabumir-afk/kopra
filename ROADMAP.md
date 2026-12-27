@@ -308,7 +308,7 @@ User menyetujui pembangunan semua modul tanpa jeda persetujuan setiap subtahap; 
 
 | Tahap | Status build | Bukti / pekerjaan tersisa |
 |---|---|---|
-| 3 Master data | 🟠 | Kandidat CRUD pelanggan/pembeli (gateway 009–011), desa, gudang, harga, karyawan dan role; UI pelanggan lama dipertahankan. Guided picker kandidat, stabilisasi runtime/audit 013–014 pending. |
+| 3 Master data | 🟠 | Kandidat CRUD pelanggan/pembeli (gateway 009–011), desa, gudang, harga, karyawan dan role; UI pelanggan lama dipertahankan. Guided picker kandidat, skrip provisioning/launch 1–14 tersedia; runtime/audit live pending. |
 | 4 Kasir pembelian | 🟠 | Kandidat buat/validasi/tolak nota, bayar, daftar dan cetak nota sandbox; guided picker kandidat tersedia; live acceptance pending. |
 | 5 Piutang | 🟠 | Kontrak pengajuan/persetujuan/cair/potong/pelunasan dan proyeksi saldo/aging/kartu; DB live belum diterapkan. |
 | 6 Gudang | 🟠 | Kontrak transfer/adjustment, lot/kartu stok/HPP; acceptance belum ada. |
@@ -329,3 +329,6 @@ Increment 3 (2026-12-27): master data CRUD via gateway 009–011, desa/gudang, k
 
 
 Increment 4 (2026-12-27): pemilih referensi transaksi sesuai role, status, jenis mitra dan master data; versi profil otomatis; filter kartu piutang/laporan per mitra dan periode WIT, pencarian literal, ekspor Excel dan preview PDF seluruh filter maksimal 2.000 baris (ditolak bila lebih). Backend 141/141 PASS (17 tes build), UI kontrak existing 25/25 PASS, SQL generated dan syntax PASS. Bukan live PostgreSQL/browser/PDF audit. Commit [`3215c89`](https://github.com/tdjabumir-afk/kopra/commit/3215c8968d160f846862644c328464fff311abf0). Tidak ada migrasi yang dijalankan atau perubahan ARUshop. Berikutnya: sandbox provisioning, kebijakan/koreksi keuangan, integration/deployment plan.
+
+
+Increment 5 (2026-12-27): provisioning kandidat baru 1–14 checksum/guard, marker database, role runtime SCRAM dan bootstrap Owner atomik, inspect read-only, launcher loopback, runbook audit dan CI source checks. Backend 146/146 PASS (5 tes provisioner dan 17 tes build), UI kontrak 25/25 PASS, syntax PASS. PostgreSQL/PowerShell nyata dan hasil GitHub CI belum diverifikasi; bukan audit final. Commit [`67c38d4`](https://github.com/tdjabumir-afk/kopra/commit/67c38d4f47d23467d951a777cda9cace455564c6). Runbook pada branch build: `docs/v1-sandbox-runbook.md`. Tidak mengubah database atau ARUshop. Berikutnya: koreksi transaksi keuangan dan rencana integrasi/deployment terisolasi.
