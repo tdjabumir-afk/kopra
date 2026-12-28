@@ -37,3 +37,16 @@ test('Windows wrapper is scoped and prompts locally; launcher retains one-shot m
  assert.match(cli,/openSync\(lock,'wx'\)/);assert.doesNotMatch(cli,/unlink|rmSync/);
  assert.doesNotMatch(wrapper,/pg_ctl|Stop-Process|Remove-Item|5434|3098|5436|3099/);
 });
+
+test('only PGOPTIONS is temporarily isolated from simulation; other runtime environment gates remain',()=>{
+ const wrapper=readFileSync(new URL('../../scripts/run-kopra-v1-staging-simulation.ps1',import.meta.url),'utf8');
+ const strip=wrapper.indexOf("[Environment]::SetEnvironmentVariable('PGOPTIONS',$null,'Process')");
+ const gate=wrapper.indexOf("throw 'EXISTING_RUNTIME_ENVIRONMENT'");
+ const invoke=wrapper.indexOf("run-kopra-v1-staging-simulation.mjs");
+ assert.ok(strip>0&&strip<gate&&gate<invoke);
+ assert.ok(wrapper.includes("GetEnvironmentVariable('PGOPTIONS','Process')"));
+ assert.ok(wrapper.includes("finally {\n    if ($isolatePgOptions) { [Environment]::SetEnvironmentVariable('PGOPTIONS',$savedPgOptions,'Process') }"));
+ assert.ok(wrapper.includes("^(PG|NODE_OPTIONS$|NODE_PATH$|KOPRA_)"));
+ assert.equal((wrapper.match(/SetEnvironmentVariable\(/g)||[]).length,2);
+ assert.doesNotMatch(wrapper,/SetEnvironmentVariable\([^\n]*(?:'User'|'Machine')/);
+});
