@@ -63,9 +63,18 @@ function Assert-InitialConfig {
         }
     }
     $config=@(Get-Content -LiteralPath (Join-Path $Cluster 'postgresql.conf') | Where-Object { $_ -notmatch '^\s*(?:#|$)' })
-    $safeKeys=@('listen_addresses','port','max_connections','shared_buffers','dynamic_shared_memory_type','max_wal_size','min_wal_size','log_timezone','datestyle','timezone','lc_messages','lc_monetary','lc_numeric','lc_time','default_text_search_config')
+    # PG18 Windows initdb also emits log_file_mode (ignored on Windows) and autovacuum_worker_slots.
+    # Keep the explicit allowlist; neither option changes connection targets or authentication.
+    $safeKeys=@('listen_addresses','port','max_connections','shared_buffers','dynamic_shared_memory_type','max_wal_size','min_wal_size','log_file_mode','log_timezone','autovacuum_worker_slots','datestyle','timezone','lc_messages','lc_monetary','lc_numeric','lc_time','default_text_search_config')
     foreach($line in $config) {
-        if ($line -notmatch '^\s*([a-z_]+)\s*=' -or $Matches[1] -cnotin $safeKeys) { throw 'UNEXPECTED_ACTIVE_CONFIG_REVIEW_REQUIRED' }
+        if ($line -cnotmatch '^\s*([a-z_]+)\s*=') {
+            Write-Host 'Unexpected active configuration syntax (value withheld).'
+            throw 'UNEXPECTED_ACTIVE_CONFIG_REVIEW_REQUIRED'
+        }
+        if ($Matches[1] -cnotin $safeKeys) {
+            Write-Host ('Unexpected active configuration key: '+$Matches[1])
+            throw 'UNEXPECTED_ACTIVE_CONFIG_REVIEW_REQUIRED'
+        }
     }
     $active=@($config | Where-Object {$_ -match '^\s*(port|listen_addresses)\s*='})
     if ($active.Count -ne 2 -or $active -cnotcontains "listen_addresses = '127.0.0.1'" -or $active -cnotcontains 'port = 5437') { throw 'STAGING_BIND_CONFIG_MISMATCH' }
