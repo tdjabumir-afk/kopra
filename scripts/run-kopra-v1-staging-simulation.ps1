@@ -1,6 +1,8 @@
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $PSScriptRoot
 $Cluster='D:\PROJECT\kopra-staging-pg18'
+$savedPgOptions=$null
+$isolatePgOptions=$false
 try {
     if ($env:OS -ne 'Windows_NT' -or $Root -ine 'D:\PROJECT\KOPRA-V1-STAGING') { throw 'WRONG_STAGING_CHECKOUT' }
     foreach($p in @('D:\','D:\PROJECT',$Root,$Cluster,(Join-Path $Root '.git'))) {
@@ -19,6 +21,14 @@ try {
     $dirty=@(& $git -C $Root status --porcelain --untracked-files=no)
     if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) { throw 'TRACKED_CHECKOUT_NOT_CLEAN' }
     if (Test-Path -LiteralPath (Join-Path $Root '.git\kopra-stage12g-attempt')) { throw 'EXISTING_ATTEMPT_MARKER' }
+    # The simulation uses HTTP only; strip the observed PGOPTIONS from this process only.
+    # Preserve all other environment gates and restore the original value on exit.
+    $savedPgOptions=[Environment]::GetEnvironmentVariable('PGOPTIONS','Process')
+    if ($null -ne $savedPgOptions) {
+        $isolatePgOptions=$true
+        [Environment]::SetEnvironmentVariable('PGOPTIONS',$null,'Process')
+        Write-Host 'PASS PGOPTIONS_ISOLATED'
+    }
     if (@(Get-ChildItem Env: | Where-Object {$_.Name -match '^(PG|NODE_OPTIONS$|NODE_PATH$|KOPRA_)'}).Count -ne 0) { throw 'EXISTING_RUNTIME_ENVIRONMENT' }
     $node=(Get-Command node -CommandType Application).Source
     $version=& $node --version
@@ -51,4 +61,6 @@ try {
     if ($code -notmatch '^[A-Z][A-Z_0-9]+$') { $code='UNEXPECTED_ERROR' }
     Write-Host "STOP: $code. Preserve staging; do not reset or replay."
     exit 1
+} finally {
+    if ($isolatePgOptions) { [Environment]::SetEnvironmentVariable('PGOPTIONS',$savedPgOptions,'Process') }
 }
