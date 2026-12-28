@@ -2,8 +2,9 @@
 .columns.wide{grid-template-columns:minmax(0,1fr)}.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}.metric{border:1px solid #dfe6de;background:#f5f8f5;border-radius:10px;padding:14px;overflow-wrap:anywhere}.metric span{display:block;color:#52685b;font-size:13px}.metric strong{display:block;margin-top:8px;font-size:20px;font-variant-numeric:tabular-nums}.chart{grid-column:1/-1}.chart-row{display:grid;grid-template-columns:100px 1fr minmax(120px,1fr);align-items:center;gap:7px;padding:9px 0;border-bottom:1px solid #dfe6de}.chart-row b{grid-row:span 2}.chart-row meter{width:100%;height:16px}.chart-row span{font-size:12px}.chart-row meter.negative{accent-color:#b91c1c}.receipt{max-width:700px;margin:auto}.receipt dl{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #cad6ce;padding-top:12px}.receipt dt,.receipt dd{padding:8px 0;border-bottom:1px solid #e2e8e3;margin:0}.receipt dd{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;overflow-wrap:anywhere}.receipt small{display:block;margin-top:18px}@media(max-width:540px){.chart-row{grid-template-columns:74px 1fr;gap:4px}.chart-row b{grid-row:span 4}.chart-row span{grid-column:2;margin-bottom:6px}.metric strong{font-size:18px}.receipt{padding:14px}}@media print{.receipt-mode #workspace,.receipt-mode #login,.receipt-mode #message{display:none!important}.receipt-mode .receipt{width:100%;max-width:none}.receipt dl{font-size:12px}.summary{display:none!important}}
 #report-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}.picker select,.picker small{grid-column:1/-1}.picker input,.picker select{min-width:0;width:100%}.picker small{font-weight:400;overflow-wrap:anywhere}.picker button{white-space:nowrap}.picker select{max-width:100%}@media print{#filter-form{display:none}}
 
-/* Named print page: only report previews use A4 landscape. Receipts keep their original print rules. */
-@page kopra-report{size:A4 landscape;margin:12mm}
+/* Report printing uses the browser-selected paper size and orientation.
+   No named page: Chrome can emit a trailing default portrait page when leaving it.
+   Choose A4 landscape in the report print dialog; individual receipts stay unchanged. */
 .report-mode .receipt{max-width:1200px}
 .report-mode .report-heading{border-bottom:2px solid #164c38;padding-bottom:10px;margin-bottom:14px}
 .report-mode .report-heading h1{margin:5px 0 8px}
@@ -21,9 +22,9 @@
 .report-mode .report-band .report-row-number{width:1%;color:#52685b}
 .report-mode .report-band tbody tr:nth-child(even){background:#f4f7f4}
 @media print{
- /* The whole report document uses one named page. A named page on the nested
-    receipt alone can return to the default portrait page at the end in Chrome. */
- body.report-mode{page:kopra-report;background:white}
+ /* Keep the entire report on a single unnamed page type selected by the browser. */
+ :root:has(body.report-mode){background:white}
+ body.report-mode{background:white}
  .report-mode main{max-width:none;margin:0;padding:0}
  .report-mode main > :not(#receipt){display:none!important}
  .report-mode #receipt{max-width:none;width:100%;margin:0;padding:0;color:#19372c}

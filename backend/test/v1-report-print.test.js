@@ -65,11 +65,11 @@ test('page snapshot preserves independent filter, offset, literal hostile text, 
  assert.equal(walk(renderPrintReport(doc,{name:'expenses',columns:['id'],rows:[]})).filter(n=>n.tag==='table').length,0);
  assert.throws(()=>renderPrintReport(doc,{name:'expenses',columns:['id'],rows:Array(2001).fill({id:'1'})}),/tidak valid/);
 });
-test('report stylesheet scoped to named A4 landscape page and both print handlers share preview',()=>{
+test('report stylesheet uses browser-selected page without named-page transition and both print handlers share preview',()=>{
  const root=new URL('../../',import.meta.url),css=readFileSync(new URL('frontend/workbench/style.css',root),'utf8'),app=readFileSync(new URL('frontend/workbench/app.js',root),'utf8'),http=readFileSync(new URL('backend/src/build-v1/http.js',root),'utf8');
- assert.match(css,/@page kopra-report\{size:A4 landscape/);
- assert.match(css,/body\.report-mode\{page:kopra-report/);
- assert.doesNotMatch(css,/\.report-mode #receipt\{[^}]*page\s*:/);
+ assert.doesNotMatch(css,/@page\s+kopra-report|(?:^|[;{])\s*page\s*:/m);
+ assert.match(css,/body\.report-mode\{background:white\}/);
+ assert.match(css,/Choose A4 landscape in the report print dialog/);
  assert.match(css,/\.report-mode main > :not\(#receipt\)\{display:none!important\}/);
  assert.match(css,/\.report-mode \.report-band \.report-number,.*white-space:nowrap/);
  assert.match(app,/showReport\(name,rows,\{\.\.\.reportFilters\},offset,'page'\)/);
