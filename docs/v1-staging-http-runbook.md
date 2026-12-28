@@ -14,6 +14,8 @@ node --test backend/test/v1-staging-http.test.js
 .\scripts\start-kopra-v1-staging.ps1
 ```
 
+For troubleshooting an existing staging clone, pull with `git pull --ff-only origin build/kopra-v1`, rerun the test and optionally run `.\\scripts\\start-kopra-v1-staging.ps1 -PreflightOnly`. This verifies the same preflight gates without requesting passwords or starting HTTP. npm lockfile v3 is checked using Node JSON parsing for Windows PowerShell 5.1 compatibility; STOP now includes the check phase and script line, not raw exception messages. Do not clone or bootstrap again.
+
 After tests pass, confirm START_STAGING_HTTP_ONLY. Enter the existing staging Runtime Auth and Runtime Ops passwords (each 16+ ASCII characters) from bootstrap, not the Owner or postgres password. Keep terminal open. No passwords in Git or chat.
 
 In a second terminal check:
