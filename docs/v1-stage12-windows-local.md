@@ -51,3 +51,18 @@ node --test backend/test/v1-staging-cluster.test.js
 ```
 
 Run only if expected branch and clean tracked checkout; stop if pull/test fails. Type `STAGING_ONLY` only when ready to create the new test-only cluster at `D:/PROJECT/kopra-staging-pg18`. Use a separate strong password in the native initdb prompts, never send it to chat or reuse any existing credentials. PG18 initdb creates only the default cluster databases; `kopra_stage_v1` and the app directory are not created. Script checks path absence, reparse points, local listener table, PG18 version, disk, checkout, and SCRAM HBA rules; configures an explicit IPv4 loopback 5437. It does not start postgres, reserve a port, run migrations, register a service, or touch other installations. If any error or target already exists, retain the folder and do not start, reset or rerun until inspected. Do not run any native startup instructions. Send only final JSON or sanitized error. Expected scope `STAGING_CLUSTER_INIT_ONLY_NO_START`, clusterConfigured=true, serverStarted=false, applicationDatabaseCreated=false, productionReady=false. Test-only locale C / UTF8; actual Windows execution and permissions not yet verified. Three static regression tests passed; these are not a PowerShell execution or live PostgreSQL test. Next: review stage-only startup identity/ACL and independent migration entrypoint before any start or application database creation.
+
+## 12C first staging cluster start — no application database
+
+Operator screenshot 2026-12-28 19:28 WIT at `44338f8cea9f69c326217de699881a53df5e80a8` confirms init-only completed, configured 5437 IPv4 loopback, SCRAM, UTF8/C, serverStarted=false, applicationDatabaseCreated=false. Default timezone reported by initdb is Asia/Tokyo (UTC+09), not a verified business-timezone configuration. Review WIT date handling before operational simulation. Never rerun initdb against this cluster.
+
+From the expected clean audit checkout, pull candidate and run:
+
+```powershell
+cd D:\PROJECT\KOPRA-V1-AUDIT
+git pull --ff-only origin build/kopra-v1
+node --test backend/test/v1-staging-start.test.js
+.\scripts\start-kopra-v1-staging-cluster.ps1
+```
+
+Stop on failed pull or test. The new script checks fixed cluster/app paths, initial configuration allowlist, empty tablespaces, no reparse points, HBA and auto-config, a conservative root ACL gate for broad groups, and absence of first-start artifacts and listeners. It changes no ACL, does not install a service, and performs no repair. Type `START_STAGING_ONLY` to approve first start. It starts only PG18 on 127.0.0.1:5437, checks PID, listener and executable, then prompts for the separate staging postgres password in psql. A read-only SQL identity query checks data directory, endpoint, version, encoding and exactly postgres/template0/template1. Expected `STAGING_CLUSTER_FIRST_START_READ_ONLY_IDENTITY`, serverStarted=true, applicationDatabaseCreated=false, productionReady=false. Local SQL connection only (SSL disabled; not a remote deployment policy). Reported root ACL gate is not a full effective-access audit. If the ACL gate stops, report the STOP code; do not alter broad permissions elsewhere. If any post-start failure occurs the server may remain running; do not repeat first start or shut down any other process; report STOP code and inspect staging log locally. Never upload logs with sensitive content, passwords or databases. The next step is a reviewed stage-only migration/provisioner with application DB and roles, not existing sandbox scripts. Three source/static tests and 68 available tests passed locally; PowerShell and PostgreSQL Windows first-start execution remain unverified until operator result.
