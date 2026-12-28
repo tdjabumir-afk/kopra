@@ -1,6 +1,6 @@
 # Roadmap Sistem KOPRA V1.0
 
-Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan laporan PDF, terintegrasi dengan database utama ARUshop.
+Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan laporan PDF KOPRA mandiri. **Keputusan operator 2026-12-28: backend dan database KOPRA dipisahkan sepenuhnya dari ARUshop/POS. Tidak ada integrasi atau penggabungan.**
 
 ## Aturan status
 - 🔵 [ ] Implementasi source lengkap, belum diaudit final; bukan siap produksi.
@@ -135,17 +135,14 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 9H Excel
 - [ ] 9I Cetak nota dan laporan
 
-## Tahap 10 — Integrasi ARUshop
-- [ ] 10A Backup
-- [ ] 10B Audit konflik tabel
-- [ ] 10C Schema KOPRA terpisah
-- [ ] 10D Migrasi sandbox
-- [ ] 10E Integrasi database
-- [ ] 10F Uji Kios
-- [ ] 10G Uji Driver
-- [ ] 10H Uji Toko dan POS
-- [ ] 10I Uji KOPRA
-- [ ] 10J Audit integritas
+## Tahap 10 — Isolasi KOPRA mandiri (revisi scope 2026-12-28)
+Rencana integrasi ARUshop lama (10A–10J) dibatalkan oleh operator, bukan dianggap lulus. Riwayatnya tetap tercatat dalam log di bawah.
+- [ ] 10A Verifikasi repository, backend, konfigurasi dan endpoint KOPRA terpisah
+- [ ] 10B Verifikasi PostgreSQL/cluster, database, role dan kredensial KOPRA terpisah
+- [ ] 10C Verifikasi tidak ada dependensi atau akses lintas sistem dari KOPRA ke ARUshop/POS
+- [ ] 10D Review target migrasi KOPRA mandiri dan proteksi salah target
+- [ ] 10E Review backup/restore KOPRA, pengelolaan rahasia dan rencana pemulihan terpisah
+- [ ] 10F Review rencana deployment KOPRA mandiri tanpa gangguan layanan ARUshop/POS
 
 ## Tahap 11 — Audit final
 - [ ] 11A Login dan akses
@@ -160,10 +157,10 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 - [ ] 11J Anti-duplikasi
 - [ ] 11K Keamanan API
 - [x] ✅ 11L Backup dan restore — 2026-12-28, logical same-cluster sandbox (admin-only), 6/6 PASS; 35 tabel, 27 sequence, 12 kategori katalog, 14 role metadata, 9/9 rekonsiliasi. Kandidat 265351f; lihat bukti audit di bawah. Pemulihan cluster/produksi terpisah belum diuji.
-- [ ] 11M Regression ARUshop
+- [ ] 11M Audit isolasi dan non-interferensi KOPRA mandiri (pengganti regresi integrasi ARUshop; restore/copy 5435 dibatalkan, bukan PASS). Audit hanya konfigurasi dan sandbox KOPRA, tanpa koneksi atau perubahan ARUshop.
 - [ ] 11N UAT
 
-## Tahap 12 — Deployment
+## Tahap 12 — Deployment KOPRA mandiri (bukan ARUshop)
 - [ ] 12A Finalisasi GitHub
 - [ ] 12B Build produksi
 - [ ] 12C Konfigurasi server
@@ -176,7 +173,7 @@ Target: sistem pembelian, penjualan, kasir, piutang, gudang, akuntansi dan lapor
 
 ## Aturan kerja
 - GitHub dahulu, tarik lokal, build dan uji. Fokus satu tahap.
-- Sandbox dan backup sebelum migrasi produksi; jangan merusak fitur ARUshop yang berjalan.
+- Sandbox dan backup sebelum migrasi produksi KOPRA. Jangan mengakses, mengubah, menggabungkan, memigrasikan, atau merestore ARUshop/POS dalam proyek KOPRA. Jangan gunakan backend, database, role, konfigurasi atau backup ARUshop.
 - Transaksi atomik, anti-duplikasi, koreksi dengan jejak audit; jangan hapus riwayat keuangan.
 - Susut pembelian dan penjualan dicatat terpisah; hindari pengurangan stok ganda.
 - Hak akses Owner, Admin, Kasir, Gudang, Keuangan; password kuat untuk produksi.
@@ -410,3 +407,5 @@ Tahap 11 — provisioning live sandbox (2026-12-27): screenshot operator Windows
 - [ ] 🟠 2026-12-28 — 11M.1 persiapan regresi ARUshop pada salinan terisolasi: operator belum memastikan salinan tersedia. Kandidat `adecec7df21a6acc8ba65134eea9e64d2cde4bf1` pada build/kopra-v1 menambah `scripts/check-kopra-arushop-copy-readiness.ps1` (OS discovery only) dan `docs/v1-arushop-regression-audit.md`. Target PG18 loopback 5435, D:/PROJECT/kopra-integration-pg18, kopra_arushop_copy_v1. Script hanya memeriksa keberadaan executable pada path standar, folder/PG_VERSION dan listener OS port 5435; tidak menghubungkan database, tidak start/stop, tidak membuat/restore/drop/reset, tidak mengambil password. Semua status identitas salinan tetap unverified. 2/2 file GitHub identik dan branch head fast-forward terverifikasi; PowerShell Windows tidak tersedia di executor sehingga runtime discovery belum diuji. Berikut pull dan jalankan discovery, kirim JSON ringkas dan lokasi backup berizin (jika tersedia, bukan isi/password), baru review restore/preflight metadata, row digest/count/sequence baseline, adaptasi migrasi target dan regresi Kios/Driver/Toko/POS/keuangan nyata pada copy. 11M belum lulus, tidak menyentuh ARUshop aktif atau KOPRA 5434, tidak ada deployment.
 
 - [x] ✅ 2026-12-28 — 11M.1 UAT Windows OS discovery (scope pemeriksaan awal saja): screenshot operator menunjukkan fast-forward 265351f..adecec7 dan eksekusi runner `check-kopra-arushop-copy-readiness.ps1` berhasil. Scope OS_DISCOVERY_ONLY_NO_DB_CONNECTION; pg18ToolsAtExpectedPath=true, clusterDirectoryPresent=false, pgVersionFilePresent=false, clusterReparsePoint=false, listenerCount=0 (5435), ipv4LoopbackOnly=false karena tidak ada listener, status COPY_CLUSTER_NOT_FOUND, databaseIdentityVerified=false, approvedCopyVerified=false. Bukti menunjukkan tool tersedia pada path standar, target cluster belum ada dan port audit tidak memiliki listener saat pemeriksaan, bukan bukti restore atau isolasi database. 11M induk tetap pending. Gate berikut: konfirmasi backup ARUshop yang disetujui dan tersedia lokal (lokasi/jenis saja, tidak mengunggah isi atau credential); jika belum ada, sepakati prosedur backup terlebih dahulu. Tidak ada koneksi database, perubahan ARUshop aktif, atau perubahan sandbox KOPRA 5434 pada discovery ini.
+
+- ⏭️ 2026-12-28 — Keputusan operator menggantikan desain integrasi sebelumnya: KOPRA mandiri (backend, cluster/database, repo, konfigurasi, role dan backup terpisah), ARUshop/POS tidak digabung. Persiapan 11M.1 discovery tetap bukti historis; tidak ada approved copy dan tidak diperlukan lagi untuk scope baru. Hentikan pencarian/backup/restore ARUshop dan target 5435. 10 dan 11M direvisi menjadi audit isolasi/non-interferensi KOPRA, belum PASS. Deployment hanya KOPRA setelah gate audit dan persetujuan terpisah. Tidak ada perubahan runtime, database, atau kode ARUshop.
