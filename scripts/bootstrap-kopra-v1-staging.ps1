@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$TestOwner3Letters)
 $ErrorActionPreference='Stop'
 # Initial credentials only; preserve existing staging structure and all other targets.
 $Root=Split-Path -Parent $PSScriptRoot
@@ -55,7 +55,7 @@ try {
     Write-Host '12C STAGING ONLY: create first Owner and two restricted runtime passwords on 5437.'
     Write-Host 'No production, sandbox, ARUshop, server start, existing credential reset or fixture data.'
     if ((Read-Host 'Type BOOTSTRAP_STAGING_ONLY to approve') -cne 'BOOTSTRAP_STAGING_ONLY') { throw 'CONFIRMATION_REQUIRED' }
-    $names=@('KOPRA_STAGE_ADMIN_PASSWORD','KOPRA_STAGE_OWNER_PASSWORD','KOPRA_STAGE_AUTH_PASSWORD','KOPRA_STAGE_OPS_PASSWORD','KOPRA_STAGE_BOOTSTRAP_APPROVAL')
+    $names=@('KOPRA_STAGE_ADMIN_PASSWORD','KOPRA_STAGE_OWNER_PASSWORD','KOPRA_STAGE_AUTH_PASSWORD','KOPRA_STAGE_OPS_PASSWORD','KOPRA_STAGE_BOOTSTRAP_APPROVAL','KOPRA_STAGE_OWNER_TEST_MODE')
     foreach($name in $names) {
         if (Test-Path ("Env:"+$name)) { throw 'EXISTING_CREDENTIAL_ENVIRONMENT' }
     }
@@ -66,10 +66,10 @@ try {
         try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr); $secret.Dispose() }
     }
-    function Read-LocalSecret([string]$Label,[int]$Minimum,[string[]]$Used,[bool]$Runtime) {
+    function Read-LocalSecret([string]$Label,[int]$Minimum,[string[]]$Used,[bool]$Runtime,[bool]$ShortTest=$false) {
         for ($attempt=1; $attempt -le 5; $attempt++) {
             $value=Read-Hidden ("New "+$Label+" password (minimum "+$Minimum+" characters)")
-            if ($value.Length -lt $Minimum -or ([Text.Encoding]::UTF8.GetByteCount($value) -gt 256) -or ($Runtime -and $value -cnotmatch '^[\x21-\x7e]{16,128}$')) {
+            if (($ShortTest -and $value -cnotmatch '^[A-Za-z]{3}$') -or $value.Length -lt $Minimum -or ([Text.Encoding]::UTF8.GetByteCount($value) -gt 256) -or ($Runtime -and $value -cnotmatch '^[\x21-\x7e]{16,128}$')) {
                 Write-Host "INPUT: $Label password does not meet length/format; enter this field again." -ForegroundColor Yellow
                 continue
             }
@@ -90,7 +90,13 @@ try {
     try {
         $env:KOPRA_STAGE_ADMIN_PASSWORD=Read-Hidden 'Existing staging postgres password'
         if ([string]::IsNullOrEmpty($env:KOPRA_STAGE_ADMIN_PASSWORD)) { throw 'ADMIN_PASSWORD_REQUIRED' }
-        $env:KOPRA_STAGE_OWNER_PASSWORD=Read-LocalSecret 'Owner' 12 @($env:KOPRA_STAGE_ADMIN_PASSWORD) $false
+        if ($TestOwner3Letters) {
+            Write-Host 'STAGING TEST ONLY: Owner password must be exactly 3 ASCII letters; never use this account in production.' -ForegroundColor Yellow
+            $env:KOPRA_STAGE_OWNER_PASSWORD=Read-LocalSecret 'Owner TEST (exactly 3 letters)' 3 @($env:KOPRA_STAGE_ADMIN_PASSWORD) $false $true
+            $env:KOPRA_STAGE_OWNER_TEST_MODE='STAGING_TEST_OWNER_ONLY'
+        } else {
+            $env:KOPRA_STAGE_OWNER_PASSWORD=Read-LocalSecret 'Owner' 12 @($env:KOPRA_STAGE_ADMIN_PASSWORD) $false
+        }
         $env:KOPRA_STAGE_AUTH_PASSWORD=Read-LocalSecret 'Runtime Auth' 16 @($env:KOPRA_STAGE_ADMIN_PASSWORD,$env:KOPRA_STAGE_OWNER_PASSWORD) $true
         $env:KOPRA_STAGE_OPS_PASSWORD=Read-LocalSecret 'Runtime Ops' 16 @($env:KOPRA_STAGE_ADMIN_PASSWORD,$env:KOPRA_STAGE_OWNER_PASSWORD,$env:KOPRA_STAGE_AUTH_PASSWORD) $true
         $env:KOPRA_STAGE_BOOTSTRAP_APPROVAL='BOOTSTRAP_STAGING_ONLY'
