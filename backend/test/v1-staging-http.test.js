@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {matchesPgLock} from '../../scripts/check-kopra-v1-staging-lock.mjs';
 import {assertStagingAuth,stagingLookup} from '../src/build-v1/auth-staging.js';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 const identity={db:'kopra_stage_v1',role:'kopra_stage_v1_auth',session_role:'kopra_stage_v1_auth',port:5437,host:'127.0.0.1',version:180004,ro:'on',timezone:'Asia/Jayapura',bind:'127.0.0.1',passed:true,marker:true};
@@ -33,4 +34,21 @@ test('Windows startup requires a dedicated clone and approved local credential i
  assert.match(s,/START_STAGING_HTTP_ONLY/);assert.match(s,/-AsSecureString/);assert.match(s,/PG_LOCK_MISMATCH/);
  assert.match(s,/STAGING_LISTENER_CHANGED/);assert.match(s,/Remove-Item \("Env:"\+\$name\)/);
  assert.doesNotMatch(s,/Stop-Process|pg_ctl|Set-Acl|DROP DATABASE/);
+});
+test('npm v3 lockfile empty root key is supported and mismatch fails closed',()=>{
+ const lock=read('../package-lock.json');
+ assert.ok(Object.hasOwn(JSON.parse(lock).packages,''));
+ const expected=JSON.parse(lock).packages['node_modules/pg'].version;
+ assert.equal(matchesPgLock(lock,JSON.stringify({name:'pg',version:expected})),true);
+ for(const installed of ['{}','bad',JSON.stringify({name:'pg',version:'0.0.0'}),JSON.stringify({name:'other',version:expected})]) assert.equal(matchesPgLock(lock,installed),false);
+ assert.equal(matchesPgLock('{}',JSON.stringify({name:'pg',version:expected})),false);
+});
+test('PowerShell v5-compatible lock validation and diagnostic-only gate precede secrets',()=>{
+ const s=read('../../scripts/start-kopra-v1-staging.ps1');
+ assert.doesNotMatch(s,/ConvertFrom-Json/);
+ assert.match(s,/check-kopra-v1-staging-lock\.mjs/);
+ assert.match(s,/\[switch\]\$PreflightOnly/);
+ assert.ok(s.indexOf("throw 'EXISTING_RUNTIME_ENVIRONMENT'")<s.indexOf('& $node $checker'));
+ assert.ok(s.indexOf('PASS STAGING_PREFLIGHT_ONLY')<s.indexOf("Read-Host 'Type START_STAGING_HTTP_ONLY"));
+ assert.match(s,/ScriptLineNumber/);
 });
