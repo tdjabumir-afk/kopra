@@ -1,3 +1,5 @@
+> **Keputusan operator 28 Desember 2026 — DIGANTIKAN.** KOPRA dan ARUshop/POS wajib memiliki backend, database/cluster PostgreSQL, repository, konfigurasi, akun, dan backup terpisah. Dokumen di bawah hanya arsip rencana lama; jangan jalankan prosedur integrasi, restore ARUshop, preflight 5435, atau migrasi lintas sistem. Lihat `docs/v1-standalone-deployment.md` untuk rencana berlaku dan ROADMAP.md pada branch main.
+
 # KOPRA V1 — Stage 10 integration design and deployment decision gates
 
 Status: design/preflight source ready for final audit; not live integration or activation. Only KOPRA repository has changed.
