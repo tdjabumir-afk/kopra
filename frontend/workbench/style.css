@@ -40,3 +40,7 @@
  .report-mode .report-band .report-number,.report-mode .report-band .report-row-number{white-space:nowrap;overflow-wrap:normal}
  .report-mode .receipt small{font-size:9pt;margin-top:3mm}
 }
+
+/* Notify only bound monetary input fields when Chromium autofills a value. */
+@keyframes kopra-rupiah-autofill{from{opacity:1}to{opacity:1}}
+input.kopra-rupiah-input:-webkit-autofill{animation-name:kopra-rupiah-autofill;animation-duration:0.01s}
