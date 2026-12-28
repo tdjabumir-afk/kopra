@@ -47,3 +47,14 @@ test('Windows wrapper checks staging PID, repo and explicit approval before loca
  assert.ok(s.indexOf('BOOTSTRAP_STAGING_ONLY')<s.indexOf('Read-LocalSecret'));
  assert.doesNotMatch(s,/\b(?:5432|5433|5434|5436|3098|3099)\b/);
 });
+
+test('local prompt retries only the invalid new password before any database operation',()=>{
+ const s=readFileSync(new URL('../../scripts/bootstrap-kopra-v1-staging.ps1',import.meta.url),'utf8');
+ assert.match(s,/\$attempt -le 5/);
+ assert.match(s,/\$Used -ccontains \$value/);
+ assert.match(s,/PASSWORD_CONFIRMATION_MISMATCH \(\$Label\)/);
+ assert.match(s,/Repeat "\+\$Label\+" password/);
+ assert.ok(s.indexOf('LOCAL_INPUT_ATTEMPTS_EXHAUSTED')<s.indexOf('& $node $adapter'));
+ assert.ok(s.includes("Read-LocalSecret 'Runtime Ops' 16 @($env:KOPRA_STAGE_ADMIN_PASSWORD,$env:KOPRA_STAGE_OWNER_PASSWORD,$env:KOPRA_STAGE_AUTH_PASSWORD)"));
+ assert.equal([...s.matchAll(/& \$node \$adapter/g)].length,1);
+});
