@@ -33,7 +33,7 @@ test('Windows startup requires a dedicated clone and approved local credential i
  assert.match(s,/STAGING_POSTMASTER_MISMATCH/);assert.match(s,/STAGING_ACL_CHANGED/);
  assert.match(s,/START_STAGING_HTTP_ONLY/);assert.match(s,/-AsSecureString/);assert.match(s,/PG_LOCK_MISMATCH/);
  assert.match(s,/STAGING_LISTENER_CHANGED/);assert.match(s,/Remove-Item \("Env:"\+\$name\)/);
- assert.doesNotMatch(s,/Stop-Process|pg_ctl|Set-Acl|DROP DATABASE/);
+ assert.doesNotMatch(s,/Stop-Process|Set-Acl|DROP DATABASE|& \$ctl (?:stop|restart)/);
 });
 test('npm v3 lockfile empty root key is supported and mismatch fails closed',()=>{
  const lock=read('../package-lock.json');
@@ -51,4 +51,30 @@ test('PowerShell v5-compatible lock validation and diagnostic-only gate precede 
  assert.ok(s.indexOf("throw 'EXISTING_RUNTIME_ENVIRONMENT'")<s.indexOf('& $node $checker'));
  assert.ok(s.indexOf('PASS STAGING_PREFLIGHT_ONLY')<s.indexOf("Read-Host 'Type START_STAGING_HTTP_ONLY"));
  assert.match(s,/ScriptLineNumber/);
+});
+test('npm dev delegates to the dedicated staging wrapper without changing backend defaults',()=>{
+ const root=JSON.parse(read('../../package.json')),pkg=JSON.parse(read('../package.json'));
+ assert.equal(root.private,true);
+ assert.equal(root.scripts.dev,'powershell.exe -NoLogo -NoProfile -File scripts/start-kopra-v1-staging.ps1 -EnsureDatabase');
+ assert.equal(pkg.scripts.start,'node src/index.js');
+ assert.doesNotMatch(root.scripts.dev,/Bypass|Stop-Process|pg_ctl/);
+});
+test('existing cluster resume requires exact config, no pid, free ports, status=3, confirmation, repeat checks',()=>{
+ const s=read('../../scripts/start-kopra-v1-staging.ps1');
+ assert.match(s,/\[switch\]\$EnsureDatabase/);
+ for(const v of ['STAGING_PID_FILE_PRESENT_REVIEW_REQUIRED','STAGING_NOT_CONFIRMED_STOPPED','STAGING_PORT_OCCUPIED','UNEXPECTED_HBA_RULES','UNEXPECTED_AUTO_CONFIG','STAGING_BIND_CONFIG_MISMATCH','UNEXPECTED_CLUSTER_REPARSE_POINT','START_EXISTING_STAGING_DB_ONLY','STAGING_DATABASE_STOPPED_USE_NPM_RUN_DEV'])assert.ok(s.includes(v),v);
+ const f=s.slice(s.indexOf('function Resume-StagingDatabase'),s.indexOf('\ntry {\n    if ($env:OS'));
+ assert.equal((f.match(/Assert-ResumeReady/g)||[]).length,2);
+ assert.match(f,/-p 5437 -h 127\.0\.0\.1/);
+ assert.ok(s.indexOf("Write-Host 'PASS STAGING_PG_LOCK'")<s.lastIndexOf('Resume-StagingDatabase'));
+ assert.ok(s.lastIndexOf('Resume-StagingDatabase')<s.lastIndexOf('$pidBefore=Confirm-Listener'));
+ assert.match(s,/if \(!\$EnsureDatabase -or \$PreflightOnly\)/);
+ assert.doesNotMatch(s,/initdb\.exe|pg_ctl\.exe.*stop|Remove-Item.*postmaster|DROP DATABASE/);
+});
+test('launcher contains one outer try block and preserves the exact first-start config guards',()=>{
+ const s=read('../../scripts/start-kopra-v1-staging.ps1'),original=read('../../scripts/start-kopra-v1-staging-cluster.ps1');
+ const config=original.slice(original.indexOf('function Assert-InitialConfig {'),original.indexOf('function Confirm-Listener {')).replace('Assert-InitialConfig','Assert-ExistingConfig');
+ assert.ok(s.includes(config));
+ assert.equal((s.match(/^try \{/gm)||[]).length,1);
+ assert.equal((s.match(/^function Resume-StagingDatabase \{/gm)||[]).length,1);
 });
