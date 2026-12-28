@@ -5,15 +5,16 @@ import {pathToFileURL} from 'node:url';
 const need=(ok,code)=>{if(!ok)throw Error(code)};
 const roles=['api','auth','master_read','master_read_owner','master_create','master_create_owner','master_edit','master_edit_owner','master_status','master_status_owner','recv_read','recv_owner','ops','ops_owner'].map(x=>'kopra_stage_v1_'+x).sort();
 const manifest='ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,14]';
-export function validateSecrets({admin,owner,auth,ops}){
+export function validateSecrets({admin,owner,auth,ops},{allowTestOwner=false}={}){
  need(typeof admin==='string'&&admin.length>0,'ADMIN_PASSWORD_REQUIRED');
- need(typeof owner==='string'&&owner.length>=12&&Buffer.byteLength(owner)<=256,'OWNER_PASSWORD_MIN_12');
+ need(typeof owner==='string'&&(allowTestOwner?/^[A-Za-z]{3}$/.test(owner):owner.length>=12&&Buffer.byteLength(owner)<=256),allowTestOwner?'OWNER_TEST_EXACTLY_3_LETTERS':'OWNER_PASSWORD_MIN_12');
  need([auth,ops].every(x=>typeof x==='string'&&/^[\x21-\x7e]{16,128}$/.test(x)),'RUNTIME_PASSWORD_MIN_16_ASCII');
  need(new Set([admin,owner,auth,ops]).size===4,'PASSWORDS_MUST_DIFFER');
 }
-export function ownerHash(password,salt=randomBytes(16)){
+export function ownerHash(password,salt=randomBytes(16),{allowTestOwner=false}={}){
+ need(typeof password==='string'&&(allowTestOwner?/^[A-Za-z]{3}$/.test(password):password.length>=12&&Buffer.byteLength(password)<=256),'INVALID_OWNER_PASSWORD');
  const key=scryptSync(password,salt,32,{N:32768,r:8,p:1,maxmem:64*1024*1024});
- return 'scrypt-v1$'+salt.toString('hex')+'$'+key.toString('hex');
+ return (allowTestOwner?'scrypt-test-v1$':'scrypt-v1$')+salt.toString('hex')+'$'+key.toString('hex');
 }
 export function scram(password,salt=randomBytes(16)){
  const salted=pbkdf2Sync(password,salt,4096,32,'sha256');
@@ -36,7 +37,7 @@ const identity=`IF current_database()<>'kopra_stage_v1' OR current_user<>'postgr
  THEN RAISE EXCEPTION 'STAGING_IDENTITY_OR_IDLE_CHECK_FAILED'; END IF;`;
 const recon=`(SELECT count(*) FROM kopra.v_reconciliation)<>9 OR EXISTS(SELECT FROM kopra.v_reconciliation WHERE difference IS DISTINCT FROM 0)`;
 export function bootstrapSql(hash,auth,ops){
- need(/^scrypt-v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(hash),'INVALID_OWNER_HASH');
+ need(/^scrypt-(?:test-)?v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(hash),'INVALID_OWNER_HASH');
  need([auth,ops].every(x=>/^SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/.test(x)),'INVALID_SCRAM');
  return `\\set ON_ERROR_STOP on
 BEGIN READ WRITE;
@@ -81,7 +82,7 @@ function psql(role,password,sql){
 }
 const runtimeIdentity=role=>`current_database()='kopra_stage_v1' AND current_user='${role}' AND session_user='${role}' AND inet_server_port()=5437 AND inet_server_addr()='127.0.0.1'::inet AND current_setting('transaction_read_only')='on' AND current_setting('TimeZone')='Asia/Jayapura' AND EXISTS(SELECT FROM pg_database d WHERE d.datname=current_database() AND shobj_description(d.oid,'pg_database')='KOPRA V1 isolated staging; fresh build only' AND pg_get_userbyid(d.datdba)='postgres')`;
 export function verificationSql(hash){
- need(/^scrypt-v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(hash),'INVALID_OWNER_HASH');
+ need(/^scrypt-(?:test-)?v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(hash),'INVALID_OWNER_HASH');
  return {
  auth:`BEGIN READ ONLY; SELECT (${runtimeIdentity('kopra_stage_v1_auth')} AND (SELECT passed FROM kopra.v_auth_security) IS TRUE AND (SELECT count(*) FROM kopra.auth_lookup('owner') WHERE role_code='OWNER' AND active AND password_hash='${hash}')=1); ROLLBACK;`,
  ops:`BEGIN READ ONLY; SELECT (${runtimeIdentity('kopra_stage_v1_ops')} AND (SELECT array_agg(version ORDER BY version) FROM kopra.migrations)=${manifest} AND has_function_privilege(current_user,'kopra.v1_execute(bigint,uuid,text,jsonb)','EXECUTE') AND has_function_privilege(current_user,'kopra.v1_read(bigint,text,integer,integer,jsonb)','EXECUTE') AND NOT has_database_privilege(current_user,current_database(),'CREATE,TEMPORARY') AND NOT has_table_privilege(current_user,'kopra.users','SELECT,INSERT,UPDATE,DELETE')); ROLLBACK;`
@@ -90,8 +91,11 @@ export function verificationSql(hash){
 function main(){
  need(process.argv.length===2&&process.platform==='win32'&&process.env.KOPRA_STAGE_BOOTSTRAP_APPROVAL==='BOOTSTRAP_STAGING_ONLY','USE_APPROVED_WINDOWS_WRAPPER');
  const secrets={admin:process.env.KOPRA_STAGE_ADMIN_PASSWORD,owner:process.env.KOPRA_STAGE_OWNER_PASSWORD,auth:process.env.KOPRA_STAGE_AUTH_PASSWORD,ops:process.env.KOPRA_STAGE_OPS_PASSWORD};
- validateSecrets(secrets);
- const hash=ownerHash(secrets.owner),sql=bootstrapSql(hash,scram(secrets.auth),scram(secrets.ops));
+ const testMode=process.env.KOPRA_STAGE_OWNER_TEST_MODE;
+ need(testMode===undefined||testMode==='STAGING_TEST_OWNER_ONLY','INVALID_TEST_OWNER_MODE');
+ const allowTestOwner=testMode==='STAGING_TEST_OWNER_ONLY';
+ validateSecrets(secrets,{allowTestOwner});
+ const hash=ownerHash(secrets.owner,undefined,{allowTestOwner}),sql=bootstrapSql(hash,scram(secrets.auth),scram(secrets.ops));
  const r=psql('postgres',secrets.admin,sql);
  need(r==='STAGING_BOOTSTRAP_COMMITTED','BOOTSTRAP_STOP_INSPECT_NO_RETRY');
  console.log('PASS STAGING_BOOTSTRAP_COMMITTED');
@@ -100,6 +104,6 @@ function main(){
  console.log('PASS STAGING_AUTH_OWNER_LOOKUP');
  need(psql('kopra_stage_v1_ops',secrets.ops,checks.ops)==='t','OPS_VERIFY_FAILED_AFTER_COMMIT');
  console.log('PASS STAGING_OPS_ROLE_LOGIN');
- console.log(JSON.stringify({scope:'STAGING_INITIAL_CREDENTIALS_ONLY',database:'kopra_stage_v1',dbPort:5437,ownerUsername:'owner',applicationUsers:1,runtimePasswordsConfigured:2,authLoginVerified:true,opsLoginVerified:true,reconciliation:9,httpStarted:false,productionReady:false,completed:true},null,2));
+ console.log(JSON.stringify({scope:'STAGING_INITIAL_CREDENTIALS_ONLY',database:'kopra_stage_v1',dbPort:5437,ownerUsername:'owner',ownerTestPassword:allowTestOwner,applicationUsers:1,runtimePasswordsConfigured:2,authLoginVerified:true,opsLoginVerified:true,reconciliation:9,httpStarted:false,productionReady:false,completed:true},null,2));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)try{main()}catch(e){console.error('STOP: '+(/^[A-Z_0-9]+$/.test(e.message)?e.message:'STAGING_BOOTSTRAP_ERROR'));process.exitCode=1}
