@@ -59,26 +59,40 @@ try {
     foreach($name in $names) {
         if (Test-Path ("Env:"+$name)) { throw 'EXISTING_CREDENTIAL_ENVIRONMENT' }
     }
-    function Read-LocalSecret([string]$Prompt,[bool]$Confirm) {
+    # Retry only local input validation, never a database operation.
+    function Read-Hidden([string]$Prompt) {
         $secret=Read-Host $Prompt -AsSecureString
         $bstr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
-        try {
-            $value=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
-            if ($Confirm) {
-                $again=Read-Host 'Repeat the same new password' -AsSecureString
-                $b2=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($again)
-                try {
-                    if ($value -cne [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b2)) { throw 'PASSWORD_CONFIRMATION_MISMATCH' }
-                } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b2); $again.Dispose() }
+        try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr); $secret.Dispose() }
+    }
+    function Read-LocalSecret([string]$Label,[int]$Minimum,[string[]]$Used,[bool]$Runtime) {
+        for ($attempt=1; $attempt -le 5; $attempt++) {
+            $value=Read-Hidden ("New "+$Label+" password (minimum "+$Minimum+" characters)")
+            if ($value.Length -lt $Minimum -or ([Text.Encoding]::UTF8.GetByteCount($value) -gt 256) -or ($Runtime -and $value -cnotmatch '^[\x21-\x7e]{16,128}$')) {
+                Write-Host "INPUT: $Label password does not meet length/format; enter this field again." -ForegroundColor Yellow
+                continue
             }
+            if ($Used -ccontains $value) {
+                Write-Host "INPUT: $Label password must differ from previous passwords; enter this field again." -ForegroundColor Yellow
+                continue
+            }
+            $again=Read-Hidden ("Repeat "+$Label+" password")
+            if ($value -cne $again) {
+                Write-Host "INPUT: PASSWORD_CONFIRMATION_MISMATCH ($Label). Enter only this field again." -ForegroundColor Yellow
+                continue
+            }
+            Write-Host "OK: $Label password confirmed." -ForegroundColor Green
             return $value
-        } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr); $secret.Dispose() }
+        }
+        throw 'LOCAL_INPUT_ATTEMPTS_EXHAUSTED'
     }
     try {
-        $env:KOPRA_STAGE_ADMIN_PASSWORD=Read-LocalSecret 'Existing staging postgres password' $false
-        $env:KOPRA_STAGE_OWNER_PASSWORD=Read-LocalSecret 'New Owner login password (minimum 12 characters)' $true
-        $env:KOPRA_STAGE_AUTH_PASSWORD=Read-LocalSecret 'New auth runtime password (minimum 16 printable ASCII, no spaces)' $true
-        $env:KOPRA_STAGE_OPS_PASSWORD=Read-LocalSecret 'New ops runtime password (minimum 16 printable ASCII, no spaces)' $true
+        $env:KOPRA_STAGE_ADMIN_PASSWORD=Read-Hidden 'Existing staging postgres password'
+        if ([string]::IsNullOrEmpty($env:KOPRA_STAGE_ADMIN_PASSWORD)) { throw 'ADMIN_PASSWORD_REQUIRED' }
+        $env:KOPRA_STAGE_OWNER_PASSWORD=Read-LocalSecret 'Owner' 12 @($env:KOPRA_STAGE_ADMIN_PASSWORD) $false
+        $env:KOPRA_STAGE_AUTH_PASSWORD=Read-LocalSecret 'Runtime Auth' 16 @($env:KOPRA_STAGE_ADMIN_PASSWORD,$env:KOPRA_STAGE_OWNER_PASSWORD) $true
+        $env:KOPRA_STAGE_OPS_PASSWORD=Read-LocalSecret 'Runtime Ops' 16 @($env:KOPRA_STAGE_ADMIN_PASSWORD,$env:KOPRA_STAGE_OWNER_PASSWORD,$env:KOPRA_STAGE_AUTH_PASSWORD) $true
         $env:KOPRA_STAGE_BOOTSTRAP_APPROVAL='BOOTSTRAP_STAGING_ONLY'
         $phase='INITIAL_CREDENTIALS'
         if ((Confirm-Listener) -ne $pidBefore) { throw 'STAGING_LISTENER_CHANGED' }
