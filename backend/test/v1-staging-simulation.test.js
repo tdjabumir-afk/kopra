@@ -38,8 +38,8 @@ test('Windows wrapper is scoped and prompts locally; launcher retains one-shot m
  assert.doesNotMatch(wrapper,/pg_ctl|Stop-Process|Remove-Item|5434|3098|5436|3099/);
 });
 
-test('only PGOPTIONS is temporarily isolated from simulation; other runtime environment gates remain',()=>{
- const wrapper=readFileSync(new URL('../../scripts/run-kopra-v1-staging-simulation.ps1',import.meta.url),'utf8');
+function assertPgOptionsIsolation(source){
+ const wrapper=source.replace(/\r\n/g,'\n');
  const strip=wrapper.indexOf("[Environment]::SetEnvironmentVariable('PGOPTIONS',$null,'Process')");
  const gate=wrapper.indexOf("throw 'EXISTING_RUNTIME_ENVIRONMENT'");
  const invoke=wrapper.indexOf("run-kopra-v1-staging-simulation.mjs");
@@ -49,4 +49,10 @@ test('only PGOPTIONS is temporarily isolated from simulation; other runtime envi
  assert.ok(wrapper.includes("^(PG|NODE_OPTIONS$|NODE_PATH$|KOPRA_)"));
  assert.equal((wrapper.match(/SetEnvironmentVariable\(/g)||[]).length,2);
  assert.doesNotMatch(wrapper,/SetEnvironmentVariable\([^\n]*(?:'User'|'Machine')/);
+}
+test('only PGOPTIONS is temporarily isolated; environment gates remain on LF and Windows CRLF',()=>{
+ const source=readFileSync(new URL('../../scripts/run-kopra-v1-staging-simulation.ps1',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+ assertPgOptionsIsolation(source);
+ assertPgOptionsIsolation(source.replace(/\n/g,'\r\n'));
+ assert.throws(()=>assertPgOptionsIsolation(source.replace("if ($isolatePgOptions) { [Environment]::SetEnvironmentVariable('PGOPTIONS',$savedPgOptions,'Process') }","if ($isolatePgOptions) {}")));
 });
