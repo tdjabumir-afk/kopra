@@ -28,3 +28,17 @@ test('startup never writes application schema, services, other targets or ACLs',
  assert.match(s,/serverStarted=\$true; applicationDatabaseCreated=\$false; productionReady=\$false; completed=\$true/);
  assert.match(s,/No automatic stop, restart, reset or ACL changes/);
 });
+
+test('observed Windows PG18 initdb key inventory fits the exact staging allowlist',()=>{
+ const list=s.match(/\$safeKeys=@\(([^\r\n]+)\)/)?.[1];
+ assert.ok(list);
+ const keys=[...list.matchAll(/'([a-z_]+)'/g)].map(m=>m[1]);
+ const observed=['max_connections','shared_buffers','dynamic_shared_memory_type','max_wal_size','min_wal_size','log_file_mode','log_timezone','autovacuum_worker_slots','datestyle','timezone','lc_messages','lc_monetary','lc_numeric','lc_time','default_text_search_config','listen_addresses','port'];
+ assert.equal(new Set(keys).size,keys.length);
+ assert.deepEqual([...keys].sort(),[...observed].sort());
+ for(const key of ['data_directory','hba_file','ident_file','include','include_dir','shared_preload_libraries','archive_command','ssl'])assert.ok(!keys.includes(key));
+ assert.match(s,/\$Matches\[1\] -cnotin \$safeKeys/);
+ assert.match(s,/Unexpected active configuration key: /);
+ assert.match(s,/Unexpected active configuration syntax \(value withheld\)/);
+ assert.match(s,/UNEXPECTED_ACTIVE_CONFIG_REVIEW_REQUIRED/);
+});
