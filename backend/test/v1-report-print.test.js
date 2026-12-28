@@ -68,7 +68,9 @@ test('page snapshot preserves independent filter, offset, literal hostile text, 
 test('report stylesheet scoped to named A4 landscape page and both print handlers share preview',()=>{
  const root=new URL('../../',import.meta.url),css=readFileSync(new URL('frontend/workbench/style.css',root),'utf8'),app=readFileSync(new URL('frontend/workbench/app.js',root),'utf8'),http=readFileSync(new URL('backend/src/build-v1/http.js',root),'utf8');
  assert.match(css,/@page kopra-report\{size:A4 landscape/);
- assert.match(css,/\.report-mode #receipt\{page:kopra-report/);
+ assert.match(css,/body\.report-mode\{page:kopra-report/);
+ assert.doesNotMatch(css,/\.report-mode #receipt\{[^}]*page\s*:/);
+ assert.match(css,/\.report-mode main > :not\(#receipt\)\{display:none!important\}/);
  assert.match(css,/\.report-mode \.report-band \.report-number,.*white-space:nowrap/);
  assert.match(app,/showReport\(name,rows,\{\.\.\.reportFilters\},offset,'page'\)/);
  assert.match(app,/showReport\(name,d.data,filters,0,'all'\)/);

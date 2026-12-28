@@ -21,7 +21,12 @@
 .report-mode .report-band .report-row-number{width:1%;color:#52685b}
 .report-mode .report-band tbody tr:nth-child(even){background:#f4f7f4}
 @media print{
- .report-mode #receipt{page:kopra-report;max-width:none;width:100%;padding:0;color:#19372c}
+ /* The whole report document uses one named page. A named page on the nested
+    receipt alone can return to the default portrait page at the end in Chrome. */
+ body.report-mode{page:kopra-report;background:white}
+ .report-mode main{max-width:none;margin:0;padding:0}
+ .report-mode main > :not(#receipt){display:none!important}
+ .report-mode #receipt{max-width:none;width:100%;margin:0;padding:0;color:#19372c}
  .report-mode #receipt-content{font-size:10pt}
  .report-mode .report-heading h1{font-size:19pt}
  .report-mode .report-heading{margin-bottom:4mm;padding-bottom:2mm}
