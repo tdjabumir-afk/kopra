@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {assertStagingAuth,stagingLookup} from '../src/build-v1/auth-staging.js';
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+const identity={db:'kopra_stage_v1',role:'kopra_stage_v1_auth',session_role:'kopra_stage_v1_auth',port:5437,host:'127.0.0.1',version:180004,ro:'on',timezone:'Asia/Jayapura',bind:'127.0.0.1',passed:true,marker:true};
+const owner={username:'owner',role_code:'OWNER',active:true,password_hash:'scrypt-test-v1$example'};
+const mock=(row,user)=>{let calls=0;return {get calls(){return calls},async query(sql,params){calls++;if(calls===1){assert.match(sql,/v_auth_security/);return {rows:[row]}}assert.match(sql,/kopra.auth_lookup\(\$1\)/);assert.equal(params.length,1);return {rows:[user]}}}};
+test('staging auth fails closed before credential lookup for every mismatched identity field',async()=>{
+ for(const key of Object.keys(identity)){const c=mock({...identity,[key]:null},owner);await assert.rejects(stagingLookup(c,'owner'),{status:503});assert.equal(c.calls,1)}
+ await assertStagingAuth(mock(identity));
+});
+test('test hash allowed only for the exact active staging Owner',async()=>{
+ assert.deepEqual(await stagingLookup(mock(identity,owner),'owner'),owner);
+ for(const u of [{...owner,active:false},{...owner,role_code:'ADMIN'},{...owner,username:'other'}])assert.equal(await stagingLookup(mock(identity,u),'owner'),undefined);
+ assert.equal(await stagingLookup(mock(identity,owner),'OWNER'),undefined);
+ const employee={...owner,username:'staff',role_code:'GUDANG',password_hash:'scrypt-v1$example'};
+ assert.deepEqual(await stagingLookup(mock(identity,employee),'staff'),employee);
+});
+test('staging HTTP uses separate fixed targets and same-transaction identity guard',()=>{
+ const h=read('../src/build-v1/http-staging.js'),g=read('../src/build-v1/gateway-staging.js'),s=read('../src/build-v1/start-staging.js');
+ assert.match(h,/req\.headers\.host!==['"]127\.0\.0\.1:3100/);
+ assert.match(h,/readTransaction\(authPool,c=>stagingLookup\(c,username\)\)/);
+ assert.match(h,/gateway-staging\.js/);assert.match(g,/fresh build only/);assert.match(g,/Asia\/Jayapura/);
+ assert.match(g,/no_table_access/);assert.match(g,/no_other_functions/);assert.match(g,/rows\.length!==14/);
+ assert.match(s,/server\.listen\(3100,'127\.0\.0\.1'/);assert.match(s,/port:5437,ssl:false,database:'kopra_stage_v1'/);
+ assert.match(s,/START_STAGING_HTTP_ONLY/);assert.doesNotMatch(h+g+s,/kopra_test_v1_build|kopra_prod_v1|5434|5436|3098|3099/);
+});
+test('Windows startup requires a dedicated clone and approved local credential input',()=>{
+ const s=read('../../scripts/start-kopra-v1-staging.ps1');
+ assert.ok(s.includes('D:\\PROJECT\\KOPRA-V1-STAGING'));assert.ok(s.includes('D:\\PROJECT\\kopra-staging-pg18'));
+ assert.match(s,/STAGING_POSTMASTER_MISMATCH/);assert.match(s,/STAGING_ACL_CHANGED/);
+ assert.match(s,/START_STAGING_HTTP_ONLY/);assert.match(s,/-AsSecureString/);assert.match(s,/PG_LOCK_MISMATCH/);
+ assert.match(s,/STAGING_LISTENER_CHANGED/);assert.match(s,/Remove-Item \("Env:"\+\$name\)/);
+ assert.doesNotMatch(s,/Stop-Process|pg_ctl|Set-Acl|DROP DATABASE/);
+});
