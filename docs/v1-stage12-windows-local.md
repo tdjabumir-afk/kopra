@@ -37,3 +37,17 @@ Run pull only if clean and expected branch. First script compares HEAD to local 
 5. Local-only HTTPS decision must be explicit, not claimed passed. No inbound LAN/firewall or VPS setup in current scope. Document monitoring, recovery and operator rollback; deploy production only from reviewed immutable release commit.
 
 No live production/staging run is performed by this package. Status is preparation of 12A and 12C, not complete 12A/12B/12G or go-live.
+
+## 12C approved operator step — initialize staging cluster only
+
+Source preflight actual Windows at `0995ff4360fbbc9afbf28229533a83a37d04af43`: 62/62 PASS, Node v24.18.0, OS proposed targets clear. This does not certify production or close pending Stage 11 review. The following limited step is opt-in with an explicit local confirmation; it must not provision production or start the staging server.
+
+```powershell
+cd D:\PROJECT\KOPRA-V1-AUDIT
+git status --short
+git pull --ff-only origin build/kopra-v1
+node --test backend/test/v1-staging-cluster.test.js
+.\scripts\prepare-kopra-v1-staging-cluster.ps1
+```
+
+Run only if expected branch and clean tracked checkout; stop if pull/test fails. Type `STAGING_ONLY` only when ready to create the new test-only cluster at `D:/PROJECT/kopra-staging-pg18`. Use a separate strong password in the native initdb prompts, never send it to chat or reuse any existing credentials. PG18 initdb creates only the default cluster databases; `kopra_stage_v1` and the app directory are not created. Script checks path absence, reparse points, local listener table, PG18 version, disk, checkout, and SCRAM HBA rules; configures an explicit IPv4 loopback 5437. It does not start postgres, reserve a port, run migrations, register a service, or touch other installations. If any error or target already exists, retain the folder and do not start, reset or rerun until inspected. Do not run any native startup instructions. Send only final JSON or sanitized error. Expected scope `STAGING_CLUSTER_INIT_ONLY_NO_START`, clusterConfigured=true, serverStarted=false, applicationDatabaseCreated=false, productionReady=false. Test-only locale C / UTF8; actual Windows execution and permissions not yet verified. Three static regression tests passed; these are not a PowerShell execution or live PostgreSQL test. Next: review stage-only startup identity/ACL and independent migration entrypoint before any start or application database creation.
