@@ -1,4 +1,6 @@
-# KOPRA V1 — Final audit checklist (not yet executed)
+# KOPRA V1 — Final audit checklist (historical plan; see main ROADMAP.md for verified status)
+
+Current operator scope: standalone KOPRA only, ARUshop integration canceled, desktop UAT only. Historical entries below are retained as evidence, not instructions to rerun legacy or synthetic write tests.
 
 Audit starts only after user reviews the full build. Source automation is not a live DB/browser or accounting audit. Use exact commit on branch build/kopra-v1, no real transactions, no ARUshop changes.
 
@@ -49,8 +51,8 @@ Verify independent arithmetic and physical/financial distinction; this fixture i
 | 11J Anti-duplicate | Exact same key replay (success); conflict changed action/payload; client uncertainty/retry, financial duplicate rejection. | Pending |
 | 11K API security | Test role matrices all 41 commands/44 reads, unauthenticated and denied routes 401/403, forged actor, invalid payload/SQL injection, BODY_LIMIT, host/origin/CSP, independent ACL, error redaction. | Pending |
 | 11L Backup/restore | Backup and restore to separate reviewed sandbox, compare counts/checksums and roles, test restore read-only then synthetic recon. Never restore to existing DB. | Pending |
-| 11M ARUshop | Approved copy only (design in integration/deployment doc), Kios/Driver/Toko/POS/legacy route regression; no production access or merge. | Pending |
-| 11N UAT | Owner and users review desktop/HP UI, forms, kg entry, search, status, receipt print and PDF, 2000-row native Excel/PDF, filter/date/permissions and user workflows. | Pending |
+| 11M standalone isolation | KOPRA-only 5434/3098, catalog and role gates, no ARUshop access. Former integration scope canceled. | PASS sandbox read-only, operator 2026-12-28, candidate 12c0444; see main roadmap. |
+| 11N UAT | Desktop only (mobile waived, not PASS). Forms, kg entry, search, status, receipt printing, native Excel/PDF, filter/date/permissions and user workflows. See docs/v1-desktop-uat-final.md for outstanding proof. | Pending final desktop acceptance. |
 
 Each result must record exact SHA, target and tool versions, date/WIT, scenario, PASS/FAIL and evidence link (without sensitive data). Failure blocks final readiness and deployment. A green checkbox requires actual test evidence. Track decisions/limitations: unpaid untouched-pool purchase void only; no automated complex/paid purchase cancellation or delivered returns; expense reversal only for actual recovered/erroneously recorded funds; shared DB ACL and integration route require copy review. Source stage only, not audit approval.
 
