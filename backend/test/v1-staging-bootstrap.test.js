@@ -58,3 +58,19 @@ test('local prompt retries only the invalid new password before any database ope
  assert.ok(s.includes("Read-LocalSecret 'Runtime Ops' 16 @($env:KOPRA_STAGE_ADMIN_PASSWORD,$env:KOPRA_STAGE_OWNER_PASSWORD,$env:KOPRA_STAGE_AUTH_PASSWORD)"));
  assert.equal([...s.matchAll(/& \$node \$adapter/g)].length,1);
 });
+
+test('short Owner hash is explicitly tagged test-only and never default',()=>{
+ const test={...input,owner:'Xyz'};
+ assert.throws(()=>validateSecrets(test),/MIN_12/);
+ assert.doesNotThrow(()=>validateSecrets(test,{allowTestOwner:true}));
+ assert.throws(()=>validateSecrets({...test,owner:'123'},{allowTestOwner:true}),/EXACTLY_3_LETTERS/);
+ assert.throws(()=>ownerHash(test.owner,salt),/INVALID_OWNER_PASSWORD/);
+ const hash=ownerHash(test.owner,salt,{allowTestOwner:true});
+ assert.match(hash,/^scrypt-test-v1\$/);
+ assert.match(bootstrapSql(hash,scram(input.auth,salt),scram(input.ops,salt)),/scrypt-test-v1\$/);
+ assert.match(verificationSql(hash).auth,/scrypt-test-v1\$/);
+ assert.throws(()=>validateSecrets({...test,auth:'Abc'},{allowTestOwner:true}),/MIN_16/);
+ const wrapper=readFileSync(new URL('../../scripts/bootstrap-kopra-v1-staging.ps1',import.meta.url),'utf8');
+ assert.match(wrapper,/\[switch\]\$TestOwner3Letters/);
+ assert.match(wrapper,/STAGING_TEST_OWNER_ONLY/);
+});
