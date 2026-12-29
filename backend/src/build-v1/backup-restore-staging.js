@@ -12,6 +12,21 @@ const RESTORE_MARKER='KOPRA 12G isolated staging restore; admin review only';
 const roles=['api','auth','master_read','master_read_owner','master_create','master_create_owner','master_edit','master_edit_owner','master_status','master_status_owner','recv_read','recv_owner','ops','ops_owner'].map(x=>SOURCE+'_'+x);
 const stop=code=>Object.assign(Error(code),{auditCode:code});
 const need=(ok,code)=>{if(!ok)throw stop(code);};
+// Report known SQLSTATE/OS categories without driver messages or credential details.
+export function backupFailureCode(e){
+ if(typeof e?.auditCode==='string'&&/^[A-Z][A-Z0-9_]{0,79}$/.test(e.auditCode))return e.auditCode;
+ const known={ '28P01':'STAGING_POSTGRES_AUTH_REJECTED','28000':'STAGING_POSTGRES_AUTHORIZATION_REJECTED',
+  ECONNREFUSED:'STAGING_POSTGRES_UNREACHABLE',ETIMEDOUT:'STAGING_POSTGRES_UNREACHABLE',
+  ERR_MODULE_NOT_FOUND:'BACKUP_DEPENDENCY_MISSING','42501':'STAGING_BACKUP_PERMISSION_REJECTED' };
+ return typeof e?.code==='string'&&Object.hasOwn(known,e.code)?known[e.code]:'BACKUP_RESTORE_FAILED';
+}
+export function parseBackupMode(args,confirmation){
+ need(Array.isArray(args)&&(args.length===1||(args.length===2&&args[1]==='--verify-only')),'INVALID_ARGUMENTS');
+ const verifyOnly=args.length===2;
+ need(confirmation===(verifyOnly?'VERIFY_STAGING_BACKUP_ONLY':'BACKUP_STAGING_ONLY'),'CONFIRMATION_REQUIRED');
+ need(typeof args[0]==='string'&&args[0].toLowerCase()==='c:\\program files\\postgresql\\18\\bin','PG_BIN_MISMATCH');
+ return verifyOnly;
+}
 const ident=s=>'"'+String(s).replaceAll('"','""')+'"';
 const literal=s=>"'"+String(s).replaceAll("'","''")+"'";
 const restorePattern=/^kopra_restore_12g_[0-9]{14}_[a-f0-9]{12}$/;
@@ -142,7 +157,8 @@ async function privateTarget(admin,name,source){
 async function checkTargetAccess(c,name){
  const {rows:[r]}=await c.query(`SELECT NOT EXISTS(SELECT FROM pg_roles WHERE NOT rolsuper AND has_database_privilege(oid,$1::text,'CONNECT')) private`,[name]);need(r.private===true,'RESTORE_ACCESS_NOT_PRIVATE');
 }
-export async function runAudit({password,bin,localAppData,progress=console.log}){
+export async function runAudit({password,bin,localAppData,progress=console.log,verifyOnly=false}){
+ need(typeof verifyOnly==='boolean','INVALID_BACKUP_MODE');
  need(process.platform==='win32','WINDOWS_STAGING_ONLY');
  need(typeof password==='string'&&password.length>0,'ADMIN_PASSWORD_REQUIRED');
  need(isAbsolute(bin)&&isAbsolute(localAppData),'ABSOLUTE_PATH_REQUIRED');
@@ -153,20 +169,30 @@ export async function runAudit({password,bin,localAppData,progress=console.log})
   need(version.startsWith(label+' (PostgreSQL) 18.'),'PG18_TOOLS_REQUIRED');
  }
  const {default:pg}=await import('pg');
- const target=restoreName();progress('RUN '+target+' (local profile backup only)');const source=new pg.Client(config(SOURCE,password)),admin=new pg.Client(config('postgres',password)),copy=new pg.Client(config(target,password));
+ const target=restoreName();progress(verifyOnly?'CHECK STAGING_BACKUP_READ_ONLY':'RUN '+target+' (local profile backup only)');const source=new pg.Client(config(SOURCE,password)),admin=new pg.Client(config('postgres',password)),copy=new pg.Client(config(target,password));
  let openSource=false,openAdmin=false,openCopy=false;
  const root=join(localAppData,'KOPRA-V1-STAGING','backups'),directory=join(root,target),archive=join(directory,'kopra-v1.dump');
  const info=await lstat(root);need(info.isDirectory()&&!info.isSymbolicLink()&&(await realpath(root)).toLowerCase()===root.toLowerCase(),'BACKUP_ROOT_NOT_PLAIN');
  try{
+  progress('CHECK SOURCE_AUTH_AND_IDENTITY');
   await source.connect();openSource=true;await identity(source,SOURCE);await noOtherClients(source,SOURCE);
+  progress('CHECK ADMIN_AUTH_AND_CATALOG');
   await admin.connect();openAdmin=true;await identity(admin,'postgres');
   const {rows:dbs}=await admin.query('SELECT datname FROM pg_database ORDER BY datname');
   need(JSON.stringify(dbs.map(r=>r.datname))===JSON.stringify(['kopra_stage_v1','postgres','template0','template1']),'UNEXPECTED_DATABASE_CATALOG_REVIEW_REQUIRED');
   const lock=await admin.query('SELECT pg_try_advisory_lock(883740120) locked');need(lock.rows[0].locked,'AUDIT_BUSY');
   const {rows:[locale]}=await admin.query('SELECT encoding,datlocprovider,datcollate,datctype,datlocale,daticurules FROM pg_database WHERE datname=$1',[SOURCE]);
   need(locale,'SOURCE_NOT_FOUND');
-  await begin(source);const {rows:[exp]}=await source.query('SELECT pg_export_snapshot() snapshot');
+  progress('CHECK SOURCE_READ_ONLY_SNAPSHOT');
+  await begin(source);
+  const exp=verifyOnly?null:(await source.query('SELECT pg_export_snapshot() snapshot')).rows[0];
   const before=await snapshot(source);progress('PASS 01 SOURCE_IDENTITY_MANIFEST_ORACLE');
+  if(verifyOnly){
+   await source.query('ROLLBACK');await noOtherClients(source,SOURCE);
+   return {scope:'STAGING_12G_BACKUP_PREFLIGHT_READ_ONLY',adminAuthenticated:true,sourceIdentityVerified:true,
+    manifest:before.manifest,reconciliation:9,unbalanced:before.unbalanced,backupCompleted:false,
+    restoreCompleted:false,productionReady:false,completed:true};
+  }
   await mkdir(directory); // exclusive run directory, inherited reviewed local profile ACL; never overwrite
   await runTool(dump,dumpArgs(archive,exp.snapshot),pgEnvironment(process.env,password,true),'PG_DUMP_FAILED');
   const bytes=(await stat(archive)).size;need(bytes>0,'EMPTY_ARCHIVE');const sha256=await fileHash(archive);
@@ -195,9 +221,8 @@ export async function runAudit({password,bin,localAppData,progress=console.log})
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- try{need(process.env.KOPRA_STAGE_BACKUP_CONFIRM==='BACKUP_STAGING_ONLY','CONFIRMATION_REQUIRED');need(process.argv.length===3,'INVALID_ARGUMENTS');
-  need(process.argv[2].toLowerCase()==='c:\\program files\\postgresql\\18\\bin','PG_BIN_MISMATCH');
+ try{const verifyOnly=parseBackupMode(process.argv.slice(2),process.env.KOPRA_STAGE_BACKUP_CONFIRM);
   need(process.cwd().toLowerCase()==='d:\\project\\kopra-v1-staging','WRONG_STAGING_CHECKOUT');
-  const result=await runAudit({password:process.env.KOPRA_STAGE_BACKUP_PASSWORD,bin:process.argv[2],localAppData:process.env.LOCALAPPDATA});console.log(JSON.stringify(result,null,2));
- }catch(e){console.error('STOP: '+(e.auditCode||'BACKUP_RESTORE_FAILED')+'. Preserve archive/target; do not reset, drop or retry blindly.');process.exitCode=1;}
+  const result=await runAudit({password:process.env.KOPRA_STAGE_BACKUP_PASSWORD,bin:process.argv[2],localAppData:process.env.LOCALAPPDATA,verifyOnly});console.log(JSON.stringify(result,null,2));
+ }catch(e){console.error('STOP: '+backupFailureCode(e)+'. Preserve archive/target; do not reset, drop or retry blindly.');process.exitCode=1;}
 }
