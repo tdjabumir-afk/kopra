@@ -1,3 +1,5 @@
+[CmdletBinding()]
+param([switch]$VerifyOnly)
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $PSScriptRoot
 $Cluster='D:\PROJECT\kopra-staging-pg18'
@@ -56,10 +58,19 @@ try {
         if (!$d.PSIsContainer -or ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'BACKUP_PATH_NOT_PLAIN' }
     }
     Write-Host "STAGING_CHECKOUT $head"
-    Write-Host '12G BACKUP/RESTORE: verified existing PG5437 only. Create one new private restore database in the staging cluster. No source writes, no services, no production.'
-    Write-Host 'Backup contains synthetic account hashes; keep it local and never upload dump/evidence files. This is logical recovery rehearsal, NOT independent disaster recovery.'
-    if ((Read-Host 'Type BACKUP_STAGING_ONLY to approve') -cne 'BACKUP_STAGING_ONLY') { throw 'CONFIRMATION_REQUIRED' }
-    if (!(Test-Path -LiteralPath $backupRoot)) { $null=New-Item -ItemType Directory -Path $backupRoot }
+    $approval='BACKUP_STAGING_ONLY'
+    if ($VerifyOnly) {
+        $approval='VERIFY_STAGING_BACKUP_ONLY'
+        Write-Host '12G READ-ONLY verification of existing staging only: no archive or restore database will be created.'
+    } else {
+        Write-Host '12G BACKUP/RESTORE: verified existing PG5437 only. Create one new private restore database in the staging cluster. No source writes, no services, no production.'
+        Write-Host 'Backup contains synthetic account hashes; keep it local and never upload dump/evidence files. This is logical recovery rehearsal, NOT independent disaster recovery.'
+    }
+    if ((Read-Host "Type $approval to approve") -cne $approval) { throw 'CONFIRMATION_REQUIRED' }
+    if (!(Test-Path -LiteralPath $backupRoot)) {
+        if ($VerifyOnly) { throw 'BACKUP_ROOT_REVIEW_REQUIRED' }
+        $null=New-Item -ItemType Directory -Path $backupRoot
+    }
     $d=Get-Item -LiteralPath $backupRoot -Force
     if (!$d.PSIsContainer -or ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'BACKUP_PATH_NOT_PLAIN' }
     $me=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -70,10 +81,15 @@ try {
     $secret=Read-Host 'Existing postgres password ONLY for staging port 5437 (not Owner or runtime)' -AsSecureString
     $bstr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
     try {
-        $env:KOPRA_STAGE_BACKUP_CONFIRM='BACKUP_STAGING_ONLY'
+        $env:KOPRA_STAGE_BACKUP_CONFIRM=$approval
         $env:KOPRA_STAGE_BACKUP_PASSWORD=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
-        & $node (Join-Path $Root 'backend\src\build-v1\backup-restore-staging.js') $bin
-        if ($LASTEXITCODE -ne 0) { throw 'STAGING_BACKUP_INCOMPLETE' }
+        $backupArgs=@((Join-Path $Root 'backend\src\build-v1\backup-restore-staging.js'),$bin)
+        if ($VerifyOnly) { $backupArgs += '--verify-only' }
+        & $node @backupArgs
+        if ($LASTEXITCODE -ne 0) {
+            if ($VerifyOnly) { throw 'STAGING_BACKUP_PREFLIGHT_INCOMPLETE' }
+            throw 'STAGING_BACKUP_INCOMPLETE'
+        }
     } finally {
         [Environment]::SetEnvironmentVariable('KOPRA_STAGE_BACKUP_CONFIRM',$null,'Process')
         [Environment]::SetEnvironmentVariable('KOPRA_STAGE_BACKUP_PASSWORD',$null,'Process')
